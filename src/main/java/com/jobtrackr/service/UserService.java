@@ -3,6 +3,8 @@ package com.jobtrackr.service;
 import com.jobtrackr.dto.RegisterResponse;
 import com.jobtrackr.dto.UserRequest;
 import com.jobtrackr.entity.User;
+import com.jobtrackr.exception.DuplicateEmailException;
+import com.jobtrackr.exception.ValidationException;
 import com.jobtrackr.repository.UserRepository;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,21 +23,21 @@ public class UserService{
     public RegisterResponse register(UserRequest request) {  // no throw here
 
         if(request.getName() == null || request.getName().isBlank()) {
-            throw new IllegalArgumentException("Name field is missing");
+            throw new ValidationException("Name field is missing");
         }
 
         if(request.getEmail() == null || request.getEmail().isBlank()) {
-            throw new IllegalArgumentException("Email field is missing");
+            throw new ValidationException("Email field is missing");
         }
 
         if(request.getPassword() == null || request.getPassword().isBlank()) {
-            throw new IllegalArgumentException("Password field is missing");
+            throw new ValidationException("Password field is missing");
         }
 
         User existing = userRepository.findByEmail(request.getEmail());
 
         if(existing != null) {
-            throw new IllegalArgumentException("Email already registered");
+            throw new DuplicateEmailException("Email already registered");
         }
 
         String hashedPassword = encoder.encode(request.getPassword());
