@@ -20,7 +20,9 @@ public class UserService{
         this.encoder = encoder;
     }
 
-    public RegisterResponse register(UserRequest request) {  // no throw here
+    public RegisterResponse register(UserRequest request) {// no throw here
+
+//        int x = 1/0;
 
         if(request.getName() == null || request.getName().isBlank()) {
             throw new ValidationException("Name field is missing");
