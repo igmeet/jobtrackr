@@ -2,11 +2,10 @@ package com.jobtrackr.controller;
 
 import com.jobtrackr.dto.RegisterResponse;
 import com.jobtrackr.dto.UserRequest;
+import com.jobtrackr.dto.UserResponse;
 import com.jobtrackr.service.UserService;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 public class UserController {
@@ -21,4 +20,11 @@ public class UserController {
          RegisterResponse result = userService.register(request);
          return ResponseEntity.status(201).body(result);
     }
+
+    @GetMapping("/api/v1/users/{id}")
+    public ResponseEntity<UserResponse> getUser(@PathVariable Long id) {
+        UserResponse result = userService.getUserById(id);
+        return ResponseEntity.status(200).body(result);
+    }
+
 }

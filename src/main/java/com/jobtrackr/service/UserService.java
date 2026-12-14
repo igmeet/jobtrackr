@@ -1,13 +1,18 @@
 package com.jobtrackr.service;
 
+import com.jobtrackr.dto.ErrorResponse;
 import com.jobtrackr.dto.RegisterResponse;
 import com.jobtrackr.dto.UserRequest;
+import com.jobtrackr.dto.UserResponse;
 import com.jobtrackr.entity.User;
 import com.jobtrackr.exception.DuplicateEmailException;
+import com.jobtrackr.exception.NotFoundException;
 import com.jobtrackr.exception.ValidationException;
 import com.jobtrackr.repository.UserRepository;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import java.util.Optional;
 
 @Service
 public class UserService{
@@ -20,10 +25,7 @@ public class UserService{
         this.encoder = encoder;
     }
 
-    public RegisterResponse register(UserRequest request) {// no throw here
-
-//        int x = 1/0;
-
+    public RegisterResponse register(UserRequest request) {
         if(request.getName() == null || request.getName().isBlank()) {
             throw new ValidationException("Name field is missing");
         }
@@ -44,9 +46,21 @@ public class UserService{
 
         String hashedPassword = encoder.encode(request.getPassword());
 
-        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, "12/9/2026");
+        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, "12/14/2026");
         User savedUser =  userRepository.save(user);
 
         return new RegisterResponse("User registered");
+    }
+
+
+    public UserResponse getUserById(Long id) {
+        Optional<User> result = userRepository.findById(id);
+
+        if(result.isEmpty()) {
+            throw new NotFoundException("User not found");
+        }
+
+        User user = result.get();
+        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getCreatedAt());
     }
 }

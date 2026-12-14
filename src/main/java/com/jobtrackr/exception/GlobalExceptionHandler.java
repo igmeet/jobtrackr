@@ -38,4 +38,9 @@ public class GlobalExceptionHandler {
         log.error("Unexpected error in application", ex);
         return ResponseEntity.status(500).body(new ErrorResponse("Something went wrong"));
     }
+
+    @ExceptionHandler(NotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNotFoundException(NotFoundException ex) {
+        return ResponseEntity.status(404).body(new ErrorResponse(ex.getMessage()));
+    }
 }
