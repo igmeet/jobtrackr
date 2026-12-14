@@ -1,6 +1,5 @@
 package com.jobtrackr.service;
 
-import com.jobtrackr.dto.ErrorResponse;
 import com.jobtrackr.dto.RegisterResponse;
 import com.jobtrackr.dto.UserRequest;
 import com.jobtrackr.dto.UserResponse;
@@ -12,6 +11,9 @@ import com.jobtrackr.repository.UserRepository;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -25,6 +27,7 @@ public class UserService{
         this.encoder = encoder;
     }
 
+    // post
     public RegisterResponse register(UserRequest request) {
         if(request.getName() == null || request.getName().isBlank()) {
             throw new ValidationException("Name field is missing");
@@ -46,13 +49,14 @@ public class UserService{
 
         String hashedPassword = encoder.encode(request.getPassword());
 
-        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, "12/14/2026");
+        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, LocalDateTime.now());
         User savedUser =  userRepository.save(user);
 
         return new RegisterResponse("User registered");
     }
 
 
+    // get by id
     public UserResponse getUserById(Long id) {
         Optional<User> result = userRepository.findById(id);
 
@@ -63,4 +67,17 @@ public class UserService{
         User user = result.get();
         return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getCreatedAt());
     }
+
+    // getAll
+    public List<UserResponse> getAllUser() {
+        List<User> allUsers = userRepository.findAll();
+
+        List<UserResponse> result = new ArrayList<>();
+
+        for(User u : allUsers) {
+            result.add(new UserResponse(u.getId(), u.getName(), u.getEmail(), u.getCreatedAt()));
+        }
+        return result;
+    }
 }
+

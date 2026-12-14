@@ -7,6 +7,8 @@ import com.jobtrackr.service.UserService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 public class UserController {
     private final UserService userService;
@@ -24,6 +26,12 @@ public class UserController {
     @GetMapping("/api/v1/users/{id}")
     public ResponseEntity<UserResponse> getUser(@PathVariable Long id) {
         UserResponse result = userService.getUserById(id);
+        return ResponseEntity.status(200).body(result);
+    }
+
+    @GetMapping("/api/v1/users")
+    public ResponseEntity<List<UserResponse>> getAll() {
+        List<UserResponse> result = userService.getAllUser();
         return ResponseEntity.status(200).body(result);
     }
 

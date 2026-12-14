@@ -3,6 +3,8 @@ package com.jobtrackr.entity;
 
 import jakarta.persistence.*;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "users")
 public class User {
@@ -16,14 +18,14 @@ public class User {
     @Column(unique = true)
     private String email;
     private String passwordHash;
-    private String createdAt;
+    private LocalDateTime createdAt;
 
     // hibernate uses this
     public User() {
 
     }
 
-    public User(Long id, String name, String email, String passwordHash, String createdAt) {
+    public User(Long id, String name, String email, String passwordHash, LocalDateTime createdAt) {
         this.id = id;
         this.name = name;
         this.email = email;
@@ -63,11 +65,11 @@ public class User {
         this.passwordHash = passwordHash;
     }
 
-    public String getCreatedAt() {
+    public LocalDateTime getCreatedAt() {
         return createdAt;
     }
 
-    public void setCreatedAt(String createdAt) {
+    public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
     }
 }
