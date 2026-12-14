@@ -1,0 +1,252 @@
+# Java Backend Notes — JobTrackr
+
+> Har concept: What → Why → Kahan use hota hai. Chhota aur practical. Copy nahi, samajh ke likha hua.
+
+---
+
+## 1. Spring Boot Startup Flow
+
+- `main()` → `SpringApplication.run()` → Spring context banata hai → embedded Tomcat start hota hai port 8080 pe.
+- `@SpringBootApplication` = 3 annotations ka shortcut:
+  - `@SpringBootConfiguration` — "ye class Spring ki configuration hai" (bare `@Configuration` jaisa)
+  - `@EnableAutoConfiguration` — dependencies dekh ke auto config classes ON karta hai (web starter mila → Tomcat + Jackson auto-config)
+  - `@ComponentScan` — isi package aur uske neeche ke sab components (`@RestController`, `@Service`, etc.) ko scan karta hai. Isliye main class ka package = root package rakhte hain.
+- `application.properties` = Spring Boot ki settings file. `spring.application.name=jobtrackr` sirf app ka naam hai.
+
+## 2. REST Controller
+
+- `@RestController` = `@Controller` + `@ResponseBody` — har method ka return value directly HTTP response body mein jaati hai (Jackson se JSON/ string bana ke).
+- `@GetMapping("/api/v1/hello")` — GET request is path par aaye to ye method chale.
+- URL versioning (`/api/v1/`) — real APIs mein badalte hain, isliye version prefix rakhte hain.
+
+## 3. ResponseEntity
+
+- Response ka **control** deta hai — status code + body dono hum decide karte hain.
+- `ResponseEntity.status(200).body(x)` — 200 explicitly likhna optional hai (GET ke liye default wahi hai).
+- Plain `return "Hello"` se sirf body jaati hai, status default rehta hai.
+
+## 4. Map vs Fixed Response Structure
+
+- `Map<String, String>` = **koi bhi key**, **koi bhi value** daal sakte ho. Compiler kuch nahi rokta — `put("status", 123)` chup-chaap chal jayega (agar type `String` na hoti to aur bhi bura).
+- Fixed API contract chahiye — jo JSON bahar aana chahiye, sirf wahi aaye:
+  - Missing key → JSON mein field gayab
+  - Extra/wrong key → contract toot gaya
+  - Typo (`"satatus"`) → compiler nahi pakdega
+- **Rule:** Jiska structure compile-time pe fixed hai (API contract), uske liye Map nahi — type use karo.
+
+## 5. Java Records ✅ (practical done)
+
+- Syntax: `record StatusResponse(String status, String application) {}` — `class` jaisa **keyword**, file ka prefix nahi.
+- Compiler khud banata hai: canonical constructor, getters (field-name wale — `status()`, `getStatus()` nahi), `equals`, `hashCode`, `toString`.
+- **Immutable** — fields final, **koi setter nahi**. Isliye DTO ke liye perfect.
+- Record = **compile-time pe structure fixed**. Map = runtime pe. API contract compile pe fix honi chahiye.
+- Usage: `new StatusResponse("UP", "JobTrackr")` — sirf data, koi HTTP/endpoint idea object ko nahi (separation of concerns).
+
+## 5A. Full Request→Response Dry Run (JobTrackr status API) ✅
+
+```
+Client (Postman/browser)
+  → HTTP request localhost:8080/api/v1/status (GET)
+  → Tomcat (port 8080 pe app-start pe bind hota hai, tab tak sunta hai)
+  → Spring DispatcherServlet: @GetMapping value se method match
+  → status(): new StatusResponse("UP","JobTrackr") → heap mein object (sirf 2 fields, bas)
+  → Jackson (MappingJackson2HttpMessageConverter):
+        object → JSON string + Content-Type: application/json header
+  → ResponseEntity: status code 200 + body
+  → Tomcat → Client
+```
+
+**Yaad rakh:** Tomcat = delivery boy (sirf request/response le bhej). Jackson = translator (object↔JSON). Spring = coordinator (kaun karega decide).
+
+**Postman mein do alag cheezein:** Request Headers (client bhejta hai — Accept) vs Response Headers (server bhejta hai — Content-Type).
+
+## 5B. MySQL Connection Setup ✅
+
+**Problem:** starter-data-jpa + MySQL connector the, but config nahi — isliye pehle `DataSourceAutoConfiguration` exclude kiya (warna `Failed to configure a DataSource: 'url' attribute is not specified` → app start hi nahi hoti).
+
+**Setup (jab real feature aaya):**
+1. Database banao (DBeaver/Workbench): `CREATE DATABASE jobtrackr;`
+2. `application.properties`:
+   - `spring.datasource.url=jdbc:mysql://localhost:3306/jobtrackr`
+   - `spring.datasource.username=root`
+   - `spring.datasource.password=...`
+   - Driver class ki zaroorat nahi — auto-detect (connector classpath pe hai)
+3. Exclusion + unused import hatao → app restart
+
+**Startup log se padhna:**
+- `HikariPool-1 - Start completed` = **MySQL connection live** (Hikari = default connection pool — pehle se connections ready rakhta hai, har request pe naye nahi banata)
+- `Database version: 8.0.36` = Hibernate ne server identify kiya
+- `Found 0 JPA repository interfaces` = abhi koi repository nahi (normal)
+- `Initialized JPA EntityManagerFactory` = JPA layer ready
+- `spring.jpa.open-in-view` warning = abhi ignore (transactions chapter)
+
+**Environment rule:** Run config = Java 21 (Temurin). IntelliJ default galat JDK de sakta hai — Project Structure + Edit Configurations dono check karo.
+
+## 6. DTO (Entity vs DTO)
+
+- **DTO** = Data Transfer Object — API ke bahar jaane/andar aane ke data ka **contract**.
+- **Entity** = database table ka Java representation (JPA `@Entity`).
+- DTO kyun alag: (a) API contract stable rakho, DB schema change se API na toote; (b) sensitive field (passwordHash!) leak na ho; (c) validation alag layer pe.
+- Package rule: `com.jobtrackr.dto` — controller ke saath nahi, kyunki DTO layer-crossing objects hain (controller ↔ service dono use karte hain).
+
+## 7. Password Hashing vs Encryption
+
+- Encryption **reversible** (key se wapas mil sakta hai) — passwords ke liye galat.
+- Hashing **one-way** — password nahi, uska fingerprint store karte hain. Login par phir se hash karke compare.
+- (Implementation Spring Security ke saath — aage)
+
+## 8. Layered Architecture (intro)
+
+```
+Controller → Service → Repository → Database
+```
+- Controller: HTTP/JSON + validation ka interface — DB ko chhune nahi
+- Service: business rules (jaise "duplicate application allowed nahi")
+- Repository: SQL/JPA queries
+- (Abhi sirf Controller hai — layer tab aayegi jab pehli real feature baat hogi)
+
+---
+
+## 9. Exception Handling Layer ✅
+
+**Flow:** `throw` in service → remaining code SKIPPED → Spring finds handler by TYPE → status + JSON body → client.
+
+**Checked vs Unchecked:**
+- Checked (`extends Exception`) — compiler FORCES `throws`/try-catch everywhere (chain reaction). For expected errors like file-not-found.
+- Unchecked (`extends RuntimeException`) — no throws needed. For bugs (`NullPointerException`) + business situations.
+- Our choice: `RuntimeException` — business exceptions, no throws pollution.
+
+**Custom exceptions > generic:**
+```java
+ValidationException("Name field is missing")      → handler → 400
+DuplicateEmailException("Email already registered") → handler → 409
+```
+- Dispatch by TYPE (compile-safe), NOT message string matching (fragile — message change breaks silently).
+- Generic `IllegalArgumentException` catch = might catch Spring/Jackson internal bugs → shows as 400 → real bug hidden.
+
+**@RestControllerAdvice** = central error desk for ALL controllers (no try-catch per controller):
+```java
+@RestControllerAdvice
+class GlobalExceptionHandler {
+    @ExceptionHandler(ValidationException.class) → 400 + ErrorResponse
+    @ExceptionHandler(DuplicateEmailException.class) → 409 + ErrorResponse
+}
+```
+
+**Response rules:**
+- Error body also JSON (consistent): `{"message": "..."}` via `ErrorResponse` record — not raw String (text/plain = inconsistent).
+- Status code = whose fault: 4xx = client, 5xx = server. 500 for client mistake = false alarms in monitoring.
+
+**Custom exception recipe:** `class X extends RuntimeException` + constructor with `super(message)`.
+
+**Handler specificity (5-handler matrix in JobTrackr):**
+| Exception | Status |
+|---|---|
+| ValidationException | 400 |
+| NotFoundException | 404 |
+| DuplicateEmailException / DataIntegrityViolationException | 409 |
+| Exception.class (catch-all) | 500 + server log |
+- Spring picks **most specific match**: exact type > parent type (ValidationException beats Exception.class — else 400 kabhi aata hi nahi).
+- Catch-all = consistent contract for unexpected bugs. Client gets fixed message (no internals leak), server gets full stack trace via `log.error("msg", ex)`.
+
+**Logger (SLF4J):**
+```java
+import org.slf4j.Logger;              // NOT java.util.logging.Logger (auto-import trap!)
+private static final Logger log = LoggerFactory.getLogger(ThisClass.class);
+log.error("Something broke", ex);      // ex → stack trace in server log
+```
+- Levels: ERROR > WARN > INFO > DEBUG. Spring Boot startup logs isi se aati hain (Logback = implementation, built-in).
+
+## 12. Optional + NPE ✅
+
+- **NPE (NullPointerException):** null reference pe method/field access → crash. Java ka sabse common bug.
+- **`Optional<T>`:** "ya to value hai, ya khaali" — null-check ko API level pe force karta hai:
+```java
+Optional<User> result = repo.findById(id);   // inherited from JpaRepository
+if (result.isEmpty()) throw new NotFoundException("User not found");
+User user = result.get();                     // pehle check, phir extract
+```
+- Return null (ambiguous: not-found ya bug?) = bad design → throw typed exception instead.
+
+## 13. URL Pattern + @PathVariable ✅
+
+- Code: `@GetMapping("/api/v1/users/{id}")` — `{id}` = placeholder (pattern)
+- Request: `GET /api/v1/users/3` — actual value
+- Method: `getUser(@PathVariable Long id)` — URL segment → parameter
+- GET success = **200** (201 = only for CREATE)
+- Response DTO (`UserResponse`): sirf client-needed fields — **passwordHash kabhi nahi** (hashed bhi credential hai)
+
+## 14. LocalDateTime + datetime(6) ✅
+
+- Timestamps **kabhi String mein nahi** — String = text compare, dates = chronology:
+```
+"12/14/2026" vs "12/9/2026"  →  position 3: '1' < '9'  →  Dec 14 pehle ❌ (lexicographic)
+2026-12-14 vs 2026-12-09     →  datetime compare → Dec 9 pehle ✅
+```
+- Set at creation: `LocalDateTime.now()` (service mein — hardcode hatao)
+- Entity field: `LocalDateTime createdAt` → Hibernate maps to MySQL `datetime(6)` automatically
+- `ddl-auto=update` **existing column ka type alter NAHI karta** (constraints jaisa hi limitation) → dev mein drop + recreate
+- JSON: Jackson default ISO-8601 → `"2026-12-14T17:07:25.353674"` (zero config)
+
+## 15. findAll + List + Loop Conversion ✅
+
+```java
+List<User> all = userRepository.findAll();          // inherited — ENTITIES (passwordHash ke saath)
+List<UserResponse> result = new ArrayList<>();      // empty DTO list
+for (User u : all) {
+    result.add(new UserResponse(u.getId(), ...));   // convert one by one
+}
+return result;                                       // controller ko DTOs milte hain
+```
+- `findAll()` → `List<User>` (**entity**, response nahi) — conversion service ka kaam
+- for-each: har element **ek baar** = `size()` iterations (size()-1 nahi)
+- Empty table → empty list → `[]` + 200 (exception nahi)
+
+## 16. Same Path, Different Method ✅
+
+```
+POST /api/v1/users  →  register
+GET  /api/v1/users  →  list
+GET  /api/v1/users/{id}  →  get one
+```
+- Conflict **nahi** — Spring dispatches on **path + HTTP method** dono. REST standard: same resource, different operations.
+
+**Two-layer duplicate defense (JobTrackr):**
+1. Service check → friendly 409 (normal case)
+2. DB `UNIQUE` constraint → rejects INSERT if race condition misses service check → `DataIntegrityViolationException` → 409 handler
+
+**Rules for error handlers:**
+- Never send raw exception message if it contains internals (SQL, constraint names, table structure) → fixed friendly message.
+- `@ExceptionHandler` method ka exception parameter OPTIONAL hai — jab message use na ho, hata do.
+- Race conditions manually test nahi hote → wo integration tests ka kaam.
+
+**`ddl-auto` values + LIMITATION (verified live):**
+| Value | Kaam |
+|---|---|
+| create | har start pe naya (data loss!) |
+| create-drop | banao start pe, delete band pe |
+| update | naye tables/columns ADD karo (existing ka data safe) |
+| validate | sirf check karo match hai ya nahi |
+| none | kuch mat karo |
+- ⚠️ `update` **existing table mein naya CONSTRAINT nahi add karta** — sirf tables/columns. Nayi table pe constraints aate hain. Isliye real teams **Flyway** (migration files = source of truth) use karti hain.
+
+## 10. Spring Beans (@Configuration + @Bean) ✅
+
+- Third-party classes (BCryptPasswordEncoder) can't be annotated → define method that RETURNS the object:
+```java
+@Configuration  class AppConfig { @Bean BCryptPasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); } }
+```
+- Startup pe method chalta hai → object container mein bean ban jata hai → constructor injection se milta hai.
+- Error "required a bean of type X that could not be found" = kisi ne object maanga, koi banaya nahi.
+
+## 11. Git/GitHub Workflow ✅
+
+- Commit = checkpoint when feature complete + TESTED (not every save, not broken code).
+- Push = upload checkpoint to GitHub.
+- **Secrets NEVER in git:** `application.properties` gitignored; password = `${MYSQL_PASSWORD}` env var (IntelliJ run config).
+- gh CLI: repo create/delete; `delete_repo` scope needs `gh auth refresh -s delete_repo` (browser device flow).
+
+## Interview One-Liners (collect karte jao)
+
+- *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.
+- *Hashing vs encryption?* — One-way vs reversible; password me hashing.
