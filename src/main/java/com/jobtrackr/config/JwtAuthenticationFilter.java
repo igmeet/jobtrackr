@@ -33,7 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(7);
 
             // is request authenticated bcz spring security check SecurityContextHolder box for the stamp.
-            try{
+            try {
                 Long userId = jwtService.parseUserId(token); // api 1
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(userId,null, List.of()); // api 2
                 SecurityContextHolder.getContext().setAuthentication(auth); // api 3

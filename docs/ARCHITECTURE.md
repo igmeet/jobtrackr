@@ -3,7 +3,7 @@
 > Living document — project structure aur request flow samajhne ke liye.
 > Update hota rahega jab bhi naya layer/endpoint aaye. (Log/Notes alag hain — ye "big picture" hai.)
 
-**Last updated:** 2026-12-15 (Day 06)
+**Last updated:** 2026-12-20 (Day 07)
 
 ---
 
@@ -19,7 +19,7 @@
 | IDE | IntelliJ IDEA | — |
 | VCS | Git + GitHub | `igmeet/jobtrackr` (public) |
 
-**Key dependencies:** Spring Web (REST), Spring Data JPA (Hibernate), Spring Security (sirf BCrypt abhi), MySQL Driver.
+**Key dependencies:** Spring Web (REST), Spring Data JPA (Hibernate), **Spring Security (JWT filter chain)**, MySQL Driver, **jjwt 0.12.7 ×3** (api = compile; impl + jackson = runtime).
 
 **Config:** `application.properties` **gitignored** — password `${MYSQL_PASSWORD}` env var se (IntelliJ run config).
 
@@ -63,14 +63,19 @@ Client
 
 ```
 com.jobtrackr
-├── controller/     UserController        → HTTP endpoints
-├── service/        UserService           → business logic
-├── repository/     UserRepository        → DB access (JpaRepository)
-├── entity/         User                  → JPA entity ↔ users table
-├── dto/            UserRequest, RegisterResponse, UserResponse, ErrorResponse, StatusResponse
-├── exception/      ValidationException, DuplicateEmailException,
-│                   NotFoundException, GlobalExceptionHandler
-└── JobtrackrApplication.java             → @SpringBootApplication (entry point)
+├── controller/     UserController, AuthController, HelloController  → HTTP endpoints
+├── service/        UserService, AuthService     → business logic
+├── repository/     UserRepository               → DB access (JpaRepository)
+├── entity/         User                         → JPA entity ↔ users table
+├── config/         AppConfig (BCrypt bean),
+│                   SecurityConfig (filter line + route rules),
+│                   JwtService (token machine),
+│                   JwtAuthenticationFilter (gatekeeper)  → infrastructure
+├── dto/            UserRequest, RegisterResponse, UserResponse, ErrorResponse,
+│                   StatusResponse, LoginRequest, LoginResponse
+├── exception/      ValidationException, DuplicateEmailException, NotFoundException,
+│                   GlobalExceptionHandler (7 handlers)
+└── JobtrackrApplication.java                    → @SpringBootApplication (entry point)
 ```
 
 **DTO rule:** entity (passwordHash ke saath) **kabhi** client tak nahi jaati — hamesha DTO.
@@ -113,18 +118,58 @@ GlobalExceptionHandler (@RestControllerAdvice)
 Client ◀── 404 + {"message": "User not found"}
 ```
 
+### 🔐 Auth flow — Login (`POST /api/v1/auth/login`)
+
+```
+Client ──{email,password}──▶ AuthController.login
+                                   │ authService.login(request)
+                                   ▼
+                            AuthService
+                                   │ findByEmail → empty? → 401 "Invalid credentials!"
+                                   │ passwordEncoder.matches(raw, hash) → false? → SAME 401
+                                   │ dono pass ✓
+                                   ▼
+                            jwtService.generateToken(userId)  → "eyJ..."
+                                   ▼
+Client ◀── 200 + {"token":"eyJ..."} ──┘
+```
+
+### 🔐 Auth flow — Protected request (e.g. `GET /api/v1/users` with token)
+
+```
+Request (Authorization: Bearer eyJ...)
+   ▼
+Spring Security filter line (order −100)
+   │  ... CORS → CSRF → session ...
+   ├──▶ JwtAuthenticationFilter (addFilterBefore — STAMP pehle)
+   │       header starts with "Bearer "? → substring(7) → parseUserId
+   │       ├─ ok   → UsernamePasswordAuthenticationToken(userId,null,[])
+   │       │         → SecurityContextHolder.setAuthentication (ThreadLocal box)
+   │       └─ throw → catch + log.warn → NO stamp (anonymous)
+   │       → filterChain.doFilter (hamesha)
+   ▼
+AuthorizationFilter — route rules (FIRST match wins):
+   POST /users, POST /login → permitAll
+   anything else → authenticated?
+        ├─ stamp hai ✓ → CONTROLLER → 200 + list
+        └─ stamp nahi ✗ → AuthenticationEntryPoint → 401 + {"message":"Unauthorized"}
+```
+
+**Layer rule:** filter sirf *stamp / no-stamp* decide karta hai; *status kaunsa* = SecurityConfig + entry point.
+
 ---
 
 ## 5. Current API Surface
 
-| # | Method | URL | Success | Errors |
-|---|---|---|---|---|
-| 1 | GET | `/api/v1/status` | 200 `StatusResponse` | — |
-| 2 | POST | `/api/v1/users` | 201 `{"message":"User registered"}` | 400 validation · 409 duplicate |
-| 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found |
-| 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | — |
+| # | Method | URL | Success | Errors | Auth |
+|---|---|---|---|---|---|
+| 1 | GET | `/api/v1/status` | 200 `StatusResponse` | — | protected |
+| 2 | POST | `/api/v1/users` | 201 `{"message":"User registered"}` | 400 validation · 409 duplicate | **public** |
+| 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found | protected |
+| 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | 401 no/invalid token | protected |
+| 5 | POST | `/api/v1/auth/login` | 200 `{"token":"eyJ..."}` | 401 `Invalid credentials!` | **public** |
 
-**Auth:** sabhi endpoints **permitAll** (JWT abhi nahi — pending).
+**Auth:** public = sirf woh jo identity banate hain (register/login). Baaki sab **JWT-protected** — `Authorization: Bearer <token>` header mandatory; missing/tampered/expired → 401. (Login as a public route = chicken-egg fix: token ke liye login chahiye.)
 
 ---
 
@@ -134,12 +179,15 @@ Client ◀── 404 + {"message": "User not found"}
 |---|---|---|
 | `ValidationException` | 400 | `ex.getMessage()` |
 | `NotFoundException` | 404 | `ex.getMessage()` |
+| `NoResourceFoundException` | 404 | `ex.getMessage()` (unknown URL) |
 | `DuplicateEmailException` | 409 | `ex.getMessage()` |
 | `DataIntegrityViolationException` | 409 | fixed (`"Email already registered!"`) |
+| `ResponseStatusException` (login fail) | 401 | `ex.getReason()` (`"Invalid credentials!"`) |
 | `Exception` (catch-all) | 500 | fixed (`"Something went wrong"`) + `log.error` server pe |
 
 **Rule:** Service exceptions throw karta hai → advice decide karta hai status.
 **Specificity:** exact type > parent type (isiliye 400/404/409 catch-all ko nahi khate).
+**Filter world alag:** JWT filter ki exception advice NAHI pahunchti — filter khud catch karta hai; unauthenticated pe response **entry point** likhta hai (401 + JSON).
 
 ---
 
@@ -165,15 +213,18 @@ CREATE TABLE users (
 ```
 ✅ Done                    🔄 In progress / pending        📌 Roadmap
 ─────────────              ─────────────────────           ─────────
-Status API                 JWT auth (real Security)        ShopFlow (proj 2)
-Register + validation      Flyway migrations               LinkPulse (proj 3)
-Exception layer (5)        Catch-all → 404 fix
-GET by id + 404            Pagination (list)
-GET list (findAll)
+Status API                 Authorization (ownership —       ShopFlow (proj 2)
+Register + validation       user apna data hi dekhe)        LinkPulse (proj 3)
+Exception layer (7)        Flyway migrations
+GET by id + 404             Pagination (list)
+GET list (findAll)          Integration tests (MockMvc)
 LocalDateTime + datetime(6)
+JWT: JwtService + login
+JWT filter + SecurityConfig
+401 entry point — ALL TESTED
 ```
 
-**Pending changeset:** sab commit hai (`109c9c1`) — working tree clean.
+**Pending changeset:** Day 07 ka code commit ho chuka (`db0b5cd` login, `cc98cc6` filter) — is commit ke saath docs + SecurityConfig bhi ja rahe hain.
 
 ---
 

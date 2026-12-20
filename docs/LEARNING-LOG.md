@@ -408,6 +408,109 @@ public record UserResponse(Long id, String name, String email, LocalDateTime cre
 
 ---
 
+## Day 07 — JWT Authentication (Login + Filter + Security Chain)
+
+**Date:** 2026-12-17 to 2026-12-20 (multiple sessions)
+
+**Features completed:**
+- [x] jjwt 0.12.7 added — 3 artifacts (api = compile, impl + jackson = runtime); pom student ne khud edit kiya
+- [x] **`JwtService`** (`@Component`, config package): `generateToken` / `parseUserId` / `getKey` — secret + expiry `@Value` se (properties gitignored)
+- [x] **POST /api/v1/auth/login**: `LoginRequest`/`LoginResponse` DTOs → `AuthService.login()` → `AuthController`
+- [x] Handler #7: `ResponseStatusException` → **401** (catch-all 500 ko rokne ke liye — specificity rule)
+- [x] **`JwtAuthenticationFilter`**: Bearer header → `substring(7)` → `parseUserId` → stamp → `chain.doFilter` (hamesha); bad token → catch + `log.warn` + anonymous
+- [x] **`SecurityConfig` update**: `addFilterBefore(UsernamePasswordAuthenticationFilter)` + `STATELESS` + route rules (POST register/login = permitAll, baaki = authenticated) + csrf disable
+- [x] **`AuthenticationEntryPoint`**: default 403+empty ki jagah **401 + JSON body**
+- [x] **Tests ALL PASS**: no token → 401+JSON · tampered → 401 + console `log.warn` ("JWT signature does not match") · valid token → 200+list · register → 201 · login → 200
+- [x] Token dry run: header `{"alg":"HS256"}` · payload `{"sub":"5","iat":...,"exp":...}` · `exp − iat = 86400 = 24h` (= `jwt.expiration`) · tamper attempt live signature mismatch
+- [x] Commits pushed: `db0b5cd` (login endpoint), `cc98cc6` (filter)
+
+**Implementation (actual code):**
+```java
+// JwtService — token machine
+public String generateToken(Long userId) {
+    return Jwts.builder().subject(String.valueOf(userId)).issuedAt(new Date())
+            .expiration(new Date(System.currentTimeMillis() + expiration))
+            .signWith(getKey(), Jwts.SIG.HS256).compact();
+}
+public Long parseUserId(String token) {
+    Claims claims = Jwts.parser().verifyWith(getKey()).build()
+            .parseSignedClaims(token).getPayload();     // signature + expiry dono check, galat pe THROW
+    return Long.parseLong(claims.getSubject());
+}
+private SecretKey getKey() {                            // SecretKey (java.security.Key NAHI)
+    return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+}
+
+// AuthService.login — ORDER rule: find → password check → THEN mint
+if (optional.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials!");
+User user = optional.get();
+if (!passwordEncoder.matches(request.password(), user.getPasswordHash()))
+    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials!");  // SAME msg — no enumeration
+String token = jwtService.generateToken(user.getId());
+return new LoginResponse(token);
+
+// JwtAuthenticationFilter.doFilterInternal
+String header = request.getHeader("Authorization");
+if (header != null && header.startsWith("Bearer ")) {
+    String token = header.substring(7);
+    try {
+        Long userId = jwtService.parseUserId(token);
+        UsernamePasswordAuthenticationToken auth =
+                new UsernamePasswordAuthenticationToken(userId, null, List.of());
+        SecurityContextHolder.getContext().setAuthentication(auth);      // the STAMP
+    } catch (Exception e) {
+        log.warn("Invalid JWT rejected: {}", e.getMessage());            // filter khud catch karta hai
+    }
+}
+filterChain.doFilter(request, response);                    // ALWAYS continue — warna request marr jayegi
+
+// SecurityConfig — 4 pieces
+http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+    .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+    .authorizeHttpRequests(auth -> auth
+        .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()
+        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+        .anyRequest().authenticated())                     // LAST — warna baaki rules dead code
+    .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
+        res.setStatus(401);
+        res.setContentType("application/json");
+        res.getWriter().write("{\"message\":\"Unauthorized\"}");
+    }))
+    .csrf(csrf -> csrf.disable());                         // stateless + header token = CSRF ka koi target nahi
+```
+
+**Concepts understood (can explain independently):**
+- Stateless auth: server kuch yaad nahi rakhta — token hi memory hai (session vs JWT)
+- JWT anatomy: `header.payload.signature`, claims (`sub`/`iat`/`exp`), `exp − iat` = configured expiry
+- Signature = HMAC(header.payload, secret) → ek char badlo → mismatch → throw (tamper proof, "mohar")
+- **Filter world vs MVC world:** filter ke exceptions kabhi `@RestControllerAdvice` nahi pahunchte → filter khud catch kare; status ka decision layer alag (filter = stamp/no-stamp, SecurityConfig = 401)
+- SecurityContext = ThreadLocal box → filter aur controller **same thread** → stamp neeche tak dikhta hai
+- **First-match-wins** route rules: `anyRequest()` = switch ka `default` → hamesha LAST
+- permitAll = woh jo identity *banate* hain (register/login) — chicken-egg fix
+- 401 (identity nahi) vs 403 (identity hai, permission nahi); default entry point 403 deta hai → custom entry point se 401+JSON
+- `STATELESS` + csrf off ka pairing (cookie na = CSRF target na)
+- `@Value` config injection · `@Component` = IoC registration slip · `@Bean` method param injection
+- Lambda = `(params) -> body` (method declaration nahi) — functional interface (1 method) pe direct
+
+**Bugs/debugging lessons:**
+1. **`signWith(Key, MacAlgorithm)` / `verifyWith(Key)` cannot resolve** → root cause: `getKey()` ka return type `java.security.Key` tha, jabki `hmacShaKeyFor` `SecretKey` return karta hai → hover-fixes (cast, single-arg) band-aid the → **root fix: return type `SecretKey`** (proof: `javap` se asli jar ka API nikala — guess nahi)
+2. Wrong auto-import TRAP again ×2: `javax.naming.AuthenticationException` (JNDI — security se zero relation) + (pehle) `java.util.logging.Logger` → classpath mein bahut same-name classes hain; package check karo
+3. `anyRequest().authenticated()` beech mein daala → first-match-wins → login ki permitAll rule DEAD → login pe 401 (silent runtime bug — compile + start dono theek)
+4. `"api/v1/auth/login"` mein leading `/` bhula → pattern match hi nahi → login protected (chicken-egg wapas)
+5. Rewrite ke beech `return http.build()` aur `.csrf(disable)` gayab → compile error / POSTs pe 403
+6. Lambda mein `void commence(...) -> {}` likha (interface ka method HEADER dobara) → syntax error
+7. `log.warn(...)` (void) ko `write()` ka argument banaya → compile error — do alag audiences: body = client ke liye, log = developer ke liye
+8. Token ka sirf signature part paste kiya → "opaque random string" laga → pura token + decode se clear: valid JWT tha (`sub=5`)
+
+**Pending / Next session objective:**
+- [x] ~~Catch-all swallows NoResourceFoundException~~ → done (6th handler → 404; login commit mein sweep hua)
+- [ ] **Authorization (ownership):** abhi KOI bhi logged-in user SAARI users list dekh sakta hai → "user apna hi data dekhe" rules (authentication vs authorization — next big concept)
+- [ ] Flyway migrations (replace ddl-auto=update)
+- [ ] List endpoint pagination
+- [ ] Integration tests (MockMvc) — race condition + security paths
+
+---
+
 ## Overall 3-Project Roadmap
 
 - [ ] **Project 1: JobTrackr** ← CURRENT (Foundation → Intermediate → Professional)

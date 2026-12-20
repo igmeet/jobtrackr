@@ -144,7 +144,9 @@ class GlobalExceptionHandler {
 |---|---|
 | ValidationException | 400 |
 | NotFoundException | 404 |
+| NoResourceFoundException | 404 (unknown URL — Day 06 fix) |
 | DuplicateEmailException / DataIntegrityViolationException | 409 |
+| ResponseStatusException (login fail) | 401 (Day 07) |
 | Exception.class (catch-all) | 500 + server log |
 - Spring picks **most specific match**: exact type > parent type (ValidationException beats Exception.class — else 400 kabhi aata hi nahi).
 - Catch-all = consistent contract for unexpected bugs. Client gets fixed message (no internals leak), server gets full stack trace via `log.error("msg", ex)`.
@@ -246,7 +248,69 @@ GET  /api/v1/users/{id}  →  get one
 - **Secrets NEVER in git:** `application.properties` gitignored; password = `${MYSQL_PASSWORD}` env var (IntelliJ run config).
 - gh CLI: repo create/delete; `delete_repo` scope needs `gh auth refresh -s delete_repo` (browser device flow).
 
+## 17. JWT (JSON Web Token) — jjwt 0.12.7 ✅
+
+- **Stateless auth:** server beech mein kuch yaad nahi rakhta (session nahi) — har request apna proof (token) khud laati hai.
+- **Anatomy:** `header.payload.signature` — teeno Base64Url, dots se alag.
+  - header: `{"alg":"HS256"}` — verifier ko batata hai kaunsa algorithm use karna hai
+  - payload = **claims**: `{"sub":"4","iat":...,"exp":...}` — sub = userId, iat/exp = timestamps
+  - signature: `HMAC(header.payload, SECRET)` — **mohar/fingerprint** (JSON nahi, raw hash bytes → decode karke kuch khaas nahi milta)
+- `exp − iat` = `jwt.expiration` (hamara: 86400000 ms = 24h) — verified live.
+- **Generate:** `Jwts.builder().subject(...).issuedAt(...).expiration(...).signWith(key, Jwts.SIG.HS256).compact()`
+- **Verify:** `Jwts.parser().verifyWith(key).build().parseSignedClaims(token)` → signature + expiry dono check → **galat pe throw** (catch caller ka kaam)
+- **Secret:** HS256 ke liye ≥32 bytes (chhota → `WeakKeyException`); `@Value("${jwt.secret}")` se properties file mein (gitignored — code mein kabhi hardcode nahi)
+- **`Key` vs `SecretKey`:** `Keys.hmacShaKeyFor()` `javax.crypto.SecretKey` return karta hai — jjwt ka `verifyWith` sirf `(SecretKey)` / `(PublicKey)` leta hai; parent type `java.security.Key` se **overload match hi nahi hota** (compile error ka asli wajah yahi thi).
+- **Encoded ≠ encrypted:** payload koi bhi *parh* sakta hai (base64 = code, lock nahi), but *badal* nahi sakta — signature toot jayega.
+
+## 18. Security Filter Chain + JwtAuthenticationFilter ✅
+
+- Spring Security har request ko apni **filter line** se guzarta hai: CORS → CSRF → session → `UsernamePasswordAuthenticationFilter` → **AuthorizationFilter** (route rules yahan lagte hain). Ye line hi hamara `securityFilterChain` bean configure karti hai.
+- **Filter world ≠ MVC world:** filter mein phenki exception kabhi `@RestControllerAdvice` tak nahi pahunchti → **filter khud catch kare**; status decide karne wali layer alag hai (filter = stamp ya no-stamp, SecurityConfig = 401).
+- `OncePerRequestFilter` → sirf `doFilterInternal` override karna padta hai (baaki boilerplate base class). `filterChain.doFilter(req, res)` = **"meri baari khatir, request aage bhejo"** — bhool gaye to request wahin marr jayegi (koi response nahi → client hang).
+- **Stamp (the trick):**
+  ```java
+  new UsernamePasswordAuthenticationToken(userId, null, List.of())   // principal, credentials=null, authorities=[]
+  SecurityContextHolder.getContext().setAuthentication(auth)
+  ```
+  - credentials `null` — token ne identity already prove kar li; password kabhi saath nahi
+  - authorities `[]` — roles abhi nahi (baad mein)
+  - `SecurityContext` **ThreadLocal** hai → filter aur controller **same thread** → stamp wahan bhi dikhta hai
+- Bad token → filter ke andar try/catch → `log.warn` → **no stamp** → request anonymous → route rules decide karenge.
+- **Position matters:** `addFilterBefore(yourFilter, UsernamePasswordAuthenticationFilter.class)` — stamp tab tak ban jaye jab tak authorization checks na chalein. Plain `@Component` filter security line ke BAAD chalta (bahut late).
+
+## 19. SecurityConfig Rules ✅
+
+```java
+.authorizeHttpRequests(auth -> auth
+    .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+    .anyRequest().authenticated())
+```
+- **First-match-wins** (switch jaisa): `anyRequest()` SAB kuch match karta hai → **hamesha LAST**. Beech mein daala → baaki rules **dead code** (hamara live bug: login ki permitAll dead → login pe 401 = chicken-egg wapas).
+- **permitAll (public)** = woh jo identity *banate* hain: register + login — token se *pehle* chahiye (chicken-egg: token ke liye login, login ke liye token nahi).
+- `HttpMethod + path` matcher zaroori: `POST /users` (register, public) vs `GET /users` (list, protected) — **same path, different method**.
+- **`SessionCreationPolicy.STATELESS`:** HTTP session kabhi nahi — warna form-login style server-side memory ban jati hai (JWT philosophy ka ulta).
+- **CSRF off** = safe kyunki (a) koi cookie/session nahi → attacker ko "ride" karne ko kuch nahi, (b) token header mein aata hai (browser auto-send nahi karta).
+
+## 20. 401 vs 403 + AuthenticationEntryPoint ✅
+
+| Status | Kya kehta hai |
+|---|---|
+| **401 Unauthorized** | identity hi nahi hai / token invalid → *"authenticate karo pehle"* |
+| **403 Forbidden** | identity hai, permission nahi → *"jaanta hoon kaun ho, andar nahi"* |
+
+- Default entry point = **403 + empty body** (Spring ka default) → client ko kuch nahi milta.
+- Custom: `.exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {...}))` → **401 + JSON** `{"message":"Unauthorized"}`.
+- Raw response writing (filter/advice world): `res.setStatus(401)` + `res.setContentType("application/json")` + `res.getWriter().write(json)` — Jackson yahan nahi chalta (seedha string).
+- **Lambda rule:** `(params) -> body` — method declaration (`void commence(...) -> {}`) DOBARA likhna nahi. Interface mein 1 method ho = functional interface = lambda direct chal sakta hai.
+- Dono audiences alag: `getWriter().write` = **client** ke liye body, `log.warn` = **developer** ke liye console (ek line mein mix mat karo).
+
 ## Interview One-Liners (collect karte jao)
 
 - *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.
 - *Hashing vs encryption?* — One-way vs reversible; password me hashing.
+- *JWT vs session?* — Session: server yaad rakhta hai (state, scale mein shared store chahiye); JWT: server stateless, token khud proof — har request verify hoti hai.
+- *401 vs 403?* — 401 = identity nahi (authenticate karo); 403 = identity hai, permission nahi.
+- *Token mein password kyun nahi?* — Token localStorage mein ghanto tak rehta hai; usme credential rakhna = leak risk. Signature hi proof hai.
+- *Tampered token?* — Payload badal diya → signature mismatch → verify throw karta hai → 401.
+- *Filter aur Controller ke exceptions alag kyun?* — Filter MVC advice se pehle chalta hai; unka exception advice tak pahunchta hi nahi.
