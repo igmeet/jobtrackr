@@ -305,6 +305,51 @@ GET  /api/v1/users/{id}  →  get one
 - **Lambda rule:** `(params) -> body` — method declaration (`void commence(...) -> {}`) DOBARA likhna nahi. Interface mein 1 method ho = functional interface = lambda direct chal sakta hai.
 - Dono audiences alag: `getWriter().write` = **client** ke liye body, `log.warn` = **developer** ke liye console (ek line mein mix mat karo).
 
+## 21. Authorization (Ownership) ✅
+
+**Authentication vs Authorization (THE classic):**
+- **Authentication (authn)** = WHO are you? → filter + token (Day 07) — proves identity
+- **Authorization (authz)** = WHAT may you do? → permission checks (Day 08)
+- Login ≠ permission: login sirf *identity* prove karta hai, *access* nahi
+- Hamare app ke 2 authorization types:
+  1. **Route-level** (SecurityConfig): `permitAll` vs `authenticated` — "kya logged-in hona zaroori hai"
+  2. **Ownership** (service): "kya ye CHEEZ tumhari hai" — business rule → **SERVICE** layer (decision maker)
+
+**@AuthenticationPrincipal:**
+- Spring Security annotation → SecurityContext se principal padh ke controller param mein inject
+- Kaam karta hai kyunki filter ne `UsernamePasswordAuthenticationToken(userId, ...)` mein principal = userId (Long) rakha tha
+- `@PathVariable` jaisa — declare karo, Spring bhar deta hai (SecurityContext ThreadLocal → same thread → controller ko milta hai)
+
+**Ownership compare = DONO values ALAG sources se:**
+| Value | Source | Meaning |
+|---|---|---|
+| `id` (path) | client URL — **attacker-controlled** | "kya chahiye" (what you want) |
+| `currentUserId` | stamp — **signature-protected** | "kaun ho" (who you really are) |
+- Ownership = inka compare → mismatch → 403. Attacker URL mein kuch bhi likh sakta hai; **stamp fake nahi kar sakta** (signature).
+
+**Token carries IDENTITY only** (`sub` + iat + exp) — **kabhi permissions nahi** → permission HAMARA code deta hai (service rules + roles aage). Bearer token = "who" not "what".
+
+**401 vs 403 (final, both LIVE):**
+- **401** = identity UNKNOWN (no/garbage token) → *"authenticate karo"* (entry point Day 07)
+- **403** = identity KNOWN, permission DENIED (not your data / not your role) → `ForbiddenException` handler #8
+- Status + message ek hi story sunao: "Unauthorized Credentials" jaisa 403 pe 401-language = confuse
+
+**Layer roles (authorization):**
+- Filter = stamp maker, **NOT judge** — kabhi 200/401/403 deta hi nahi; sirf stamp-or-skip + continue
+- Controller = messenger (stamp padhta hai, dono id pass)
+- Service = decision maker (ownership rule yahin)
+- Repository = ownership ka idea hi nahi (pure SQL) → rule repository mein KABHI nahi
+
+**Order decision:** `findById` → ownership → `isEmpty` (kept)
+- Security: ownership `isEmpty` se pehle → non-self id hamesha 403 (even nonexistent) → **no enumeration leak** ("kya id 7 exist karti hai" pata nahi chalta)
+- Cost: deny pe 1 extra DB query (Option A = ownership first to bachata) — hamare scale pe acceptable
+
+**Java trap (REPEAT lesson):** `Long ==/!=` = REFERENCE compare, value nahi; cache sirf -128..127 → ids >127 pe chup-chaap bug (user apne hi profile pe 403) → **object types pe hamesha `.equals()`**
+
+**Bug of the day:** condition ULTA (`if(currentUserId.equals(id)) throw`) = "agar ye TUMHARA data → forbidden" = authorization INVERSE (apna band, doosron ka khula) → rule: ***throw TAB jab resource tumhara NAHI ho*** → `!currentUserId.equals(id)`
+
+**Signature change rule:** params badle → **caller + callee DONO** update ("cannot be applied to given types" = caller purane shape mein)
+
 ## Interview One-Liners (collect karte jao)
 
 - *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.

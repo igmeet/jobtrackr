@@ -511,6 +511,69 @@ http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilt
 
 ---
 
+## Day 08 — Authorization (Ownership) + Master PLAN
+
+**Date:** 2026-12-20 to 2026-12-21
+
+**Features completed:**
+- [x] **PLAN.md** (4th doc) — master plan: 7-phase timeline (Dec 07 → ~Jan 24 2027), full functionality checklist A→F (~35 items), module backlog (12 modules), daily timeline template + EOD review
+- [x] **Authorization (ownership)** — module 1 of P3:
+  - `@AuthenticationPrincipal Long currentUserId` in controller (stamp read)
+  - Service ownership rule: `if (!currentUserId.equals(id)) throw ForbiddenException`
+  - **`ForbiddenException`** (exception class) + **handler #8** → 403 + JSON
+  - Message: `"Access denied -> You only can access your data"`
+- [x] Tests ALL PASS: own data (`/users/6` as robin) → **200** · other's (`/users/5`) → **403** · no token → **401** (regression)
+- [x] Design decision: **B1** — list endpoint stays authenticated; list-restriction comes with **roles (admin)** in P3 module 3
+- [x] Design decision: check order kept = `findById` → ownership → `isEmpty` (security ✅ no enumeration leak — non-self always 403; cost = 1 minor extra query on deny, acceptable)
+- [x] Flow check (§12): student explained → 4-blank exercise exposed 2 gaps → corrected
+
+**Implementation (actual code):**
+```java
+// controller — read the stamp (Spring injects principal from SecurityContext)
+@GetMapping("/api/v1/users/{id}")
+public ResponseEntity<UserResponse> getUser(@PathVariable Long id,
+                                            @AuthenticationPrincipal Long currentUserId) {
+    return ResponseEntity.status(200).body(userService.getUserById(id, currentUserId));
+}
+
+// service — ownership rule (ORDER: findById → ownership → isEmpty)
+if (!currentUserId.equals(id)) {
+    throw new ForbiddenException("Access denied -> You only can access your data");
+}
+
+// exception — recipe same as NotFoundException
+public class ForbiddenException extends RuntimeException {
+    public ForbiddenException(String message) { super(message); }
+}
+
+// advice — handler #8 (specificity: ForbiddenException beats catch-all, else 500)
+@ExceptionHandler(ForbiddenException.class) → 403 + ErrorResponse(ex.getMessage())
+```
+
+**Concepts understood:**
+- **Authentication vs Authorization:** authn = WHO are you (filter + token — done Day 07) · authz = WHAT may you do (missing → Day 08 added)
+- **Two kinds of authorization:** route-level (`permitAll` vs `authenticated` — SecurityConfig) vs **ownership** (business rule — SERVICE, decision layer)
+- Layer roles: controller = **messenger** (reads stamp, passes id) · service = **decision maker** · repository = ownership ka idea hi nahi (sirf SQL) · filter = stamp maker, judge NAHI (filter kabhi 200/401/403 deta nahi)
+- **Two sources of the compared values:** `id` = client-controlled URL ("kya chahiye") vs `currentUserId` = signature-protected stamp ("kaun ho") — ownership = inka compare
+- Token carries **identity only** (`sub`+times), **never permissions** → permission hamara code deta hai (service rules + roles)
+- `@AuthenticationPrincipal` = `@PathVariable` jaisa but SecurityContext se — works kyunki filter ne `UsernamePasswordAuthenticationToken(userId, ...)` mein principal = userId rakha tha
+- 401 (identity nahi) vs 403 (identity hai, permission nahi) — LIVE dono use ho gaye
+
+**Bugs/debugging lessons:**
+1. **Condition ULTA likha** (`if(currentUserId.equals(id)) throw`) → apna data 403, doosron ka 200 — *authorization inverted, sabse classic authz bug* → fix: `!` — **rule: condition padho "throw TAB hona chahiye jab resource tumhara NAHI ho"**
+2. **REPEAT: `Long != Long` reference comparison** (pehle bhi warn tha) — fix `.equals()` — ids >127 pe chup-chaap bug (user apne hi profile pe 403 khata)
+3. Message `"Unauthorized Credentials"` — 401-language on a 403 + irrelevant "credentials" → `"Access denied..."` (status aur message ek hi story sunao)
+4. Flow-check gaps: (a) "filter allows with 200" → filter sirf stamp/skip + continue deta hai; (b) "no token → 403" → 401 hai; (c) values ke source ulte samjhe the (URL vs stamp)
+5. Compile error chain: service 2-arg call + 1-arg signature = "cannot be applied to given types" — signature change = caller + callee DONO
+
+**Pending / Next session objective:**
+- [ ] **P3 module 2: Account management** — update profile, change password (old password verify!), delete own account
+- [ ] P3 module 3: Roles (admin vs user) → list endpoint admin-only (B1 decision trigger)
+- [ ] P3 module 4: refresh token / logout
+- [ ] Phir P4: JobApplication (the actual product)
+
+---
+
 ## Overall 3-Project Roadmap
 
 - [ ] **Project 1: JobTrackr** ← CURRENT (Foundation → Intermediate → Professional)

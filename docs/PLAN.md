@@ -1,0 +1,166 @@
+# JobTrackr — Master Plan & Daily Tracker
+
+> **Rule:** roz subah ye file kholo → aaj ke goals tick karo → raat ko EOD review.
+> LEARNING-LOG = *kya seekha* (past) · **ye file = *kya karna hai* (future)** · NOTES/ARCHITECTURE = reference.
+>
+> **Capacity:** 5–6 hrs/day · **Max 3 goals/day** · pending = agle din roll over · session-end = mentor writes 4 docs.
+
+---
+
+## 1. PROJECT TIMELINE (start → end)
+
+**Active start:** 2026-12-07 (Day 02 — MySQL connect) · **Assumption:** 5–6 hrs/day, ~6 days/week
+
+| Phase | Kaam | Dates | Status |
+|---|---|---|---|
+| **P1 — Foundation** | setup, register, exceptions, GETs, LocalDateTime | Dec 07 – Dec 16 | ✅ DONE (Day 01-06) |
+| **P2 — JWT Auth** | JwtService, login, filter, SecurityConfig, 401 | Dec 17 – Dec 20 | ✅ DONE (Day 07) |
+| **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 26 | ⏳ NEXT |
+| **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 27 – Jan 03 | 📋 |
+| **P5 — Quality** | Flyway, pagination, filters, unit + integration tests | Jan 04 – Jan 11 | 📋 |
+| **P6 — Insights + polish** | dashboard stats, API docs, logging, final review | Jan 12 – Jan 18 | 📋 |
+| **Buffer** | slippage, revision, interviews prep | Jan 19 – Jan 24 | 📋 |
+
+### 🎯 TARGET END: ~2027-01-24 (full JobTrackr, portfolio-ready)
+
+> Dates **estimates** hain — EOD LEFT roll-over se drift ho sakta hai; weekly review mein adjust karna.
+
+---
+
+## 2. BUILD STATUS (ab tak vs baaki)
+
+### ✅ Done (Day 01–07 — commits `f2fe4e0` → `7f3d76e`)
+- Foundation: layered arch, MySQL, register + validation + BCrypt, exception layer (7 handlers), GET by id/list, LocalDateTime
+- JWT: `JwtService`, login endpoint, `JwtAuthenticationFilter`, `SecurityConfig` (stateless + route rules + 401 entry point) — **fully tested**
+- Docs ×4 + GitHub + run config
+
+### 📊 Count
+| | Modules | Status |
+|---|---|---|
+| Foundation features | 6/6 | ✅ 100% |
+| Security features | 1/5 | 🔄 20% (authn done, authz+roles+account+refresh pending) |
+| Product domain (JobApplication) | 0/6 | 📋 0% — **the actual product abhi nahi bana** |
+| Engineering quality | 0/5 | 📋 0% |
+
+**Biggest gap:** JobTrackr ka *dil* (job applications) abhi exist hi nahi — abhi tak sirf users + auth bana hai.
+
+---
+
+## 3. FULL FUNCTIONALITY TODO (pure project ka checklist)
+
+### A. Foundation ✅ (DONE)
+- [x] Project setup + MySQL + layered architecture
+- [x] User registration (validation, duplicate check, BCrypt)
+- [x] Exception layer — 7 handlers (400/404×2/409×2/401/500)
+- [x] GET by id + GET list + LocalDateTime timestamps
+
+### B. Security & Identity 🔄 (P2 done, P3 pending)
+- [x] JWT login + filter + protected routes (authn)
+- [ ] **Authorization (ownership)** — user apna hi data dekhe → 403
+- [ ] Roles: admin vs user (authorities fill + admin routes)
+- [ ] Update profile / change password / delete account
+- [ ] Refresh token + logout (token lifetime strategy)
+
+### C. JobApplication — THE PRODUCT 📋 (P4)
+- [ ] `JobApplication` entity + `job_applications` table (company, role, jobUrl, location, status, notes, appliedAt, updatedAt)
+- [ ] Create application (POST, own data)
+- [ ] List my applications + get one + update + delete
+- [ ] **Status state machine:** Wishlist → Applied → Screening → Interview → Offer / Rejected / Withdrawn (illegal transition = 400)
+- [ ] Filters: by status, by company (search), sort by date
+- [ ] Ownership rules on every application route
+
+### D. Insights 📋 (P5-P6)
+- [ ] Pagination (Pageable) — list endpoints
+- [ ] Dashboard stats: counts by status, applications per month (timeline), response rate
+
+### E. Engineering Quality 📋 (P5)
+- [ ] Flyway migrations (replace ddl-auto=update)
+- [ ] Unit tests: service layer (JUnit + Mockito)
+- [ ] Integration tests: MockMvc (register/login/protected/tampered + application flows)
+- [ ] API docs (Swagger/OpenAPI)
+- [ ] Consistent logging (levels, no secrets)
+
+### F. Optional / Future 📌
+- [ ] Dockerize + deploy (render/fly.io)
+- [ ] GitHub Actions CI (tests on push)
+- [ ] Rate limiting on login (brute-force protection)
+
+---
+
+## 4. MODULE BACKLOG (phases ke andar chhote steps + estimate)
+
+| # | Module | Steps | Est. | Status |
+|---|---|---|---|---|
+| 1 | Authorization (ownership) | concept → stamp read in service → ownership rules (403) → test A-tries-B | ~1 session | ⏳ NEXT |
+| 2 | Account mgmt | update profile + change password (old verify!) + delete own account | ~1 session | 📋 |
+| 3 | Roles (admin/user) | authorities fill → admin-only routes | ~1 session | 📋 |
+| 4 | Refresh token / logout | 2-token strategy or denylist | ~1 session | 📋 |
+| 5 | JobApplication entity | entity + repo + DTOs + migration + CRUD tests | ~2 sessions | 📋 |
+| 6 | Status state machine | enum + transition rules + 400 on illegal | ~1 session | 📋 |
+| 7 | Filters + pagination | status/company filter, Pageable | ~½–1 session | 📋 |
+| 8 | Flyway | V1/V2 files + baseline + ddl-auto=none | ~1 session | 📋 |
+| 9 | Unit tests | service tests (happy + edge) | ~1 session | 📋 |
+| 10 | Integration tests | MockMvc full flows | ~1–2 sessions | 📋 |
+| 11 | Dashboard stats | aggregate queries + endpoint | ~1 session | 📋 |
+| 12 | API docs + polish | Swagger + logging review + final E2E | ~1 session | 📋 |
+
+**Total remaining ≈ 12–14 sessions ≈ 2.5–3 weeks @ 5-6 hrs/day** → aligns with P3–P6 dates above.
+
+---
+
+## 5. DAILY PLAN
+
+### Timeline template (roz ka din)
+
+```
+[Block 1 — 2 hrs]  Concept + design   (mentor story → check questions → decide)
+[Block 2 — 2 hrs]  Code               (tiny steps → review → next)
+[Block 2.5 — 1 hr] Test + debug       (run app, all cases, root-cause fixes)
+[Block 3 — 1 hr]  Docs + commit       (EOD review, PLAN update, session-end 4 files)
+```
+
+### Daily entry (copy karo)
+
+```
+## DD Mon — Day NN
+Focus: <module # + name>          Time: __ hrs
+
+Goals (max 3):
+- [ ] ...
+- [ ] ...
+- [ ] ...
+
+EOD review:
+- DONE:    ...
+- LEFT:    ... (→ roll over, update module status if needed)
+- BLOCKED: ... (root cause, not symptom)
+- Note:    ... (1 line — naya kya samjha)
+```
+
+### ▶ Current entry
+
+#### 20 Dec 2026 — Day 08 ✅ (authorization done)
+Focus: Day 07 wrap + Master PLAN + **Authorization (ownership) END-TO-END**
+Time: ~3 hrs
+
+Goals:
+- [x] Day 07 docs ×3 + commit `7f3d76e` pushed
+- [x] PLAN.md (master plan — timeline, full todo, daily template)
+- [x] Authorization concept story → design (check order + B1 list decision) → code → tests
+
+EOD review:
+- DONE: **Module 1 (ownership)** — `@AuthenticationPrincipal` + service rule + `ForbiddenException` + handler #8; tests: own → 200, other's → 403, no token → 401; flow check cleared (4-blank exercise fixed filter/controller gaps)
+- LEFT: account management (update/change password/delete) → roles → refresh token
+- BLOCKED: —
+- Bugs fixed: inverted condition (`!equals`), repeat `Long ==` trap, 401-language on 403 message
+- Note: **ab tak ka biggest realization — product (JobApplication) abhi bana hi nahi; P4 = real milestone**
+
+---
+
+## 6. RULES
+
+1. Roz subah PLAN kholo → max 3 goals → raat ko EOD review (2 min honest)
+2. LEFT = roll over + module table mein status update
+3. Session-end = mentor writes 4 files (LEARNING-LOG · NOTES · ARCHITECTURE · PLAN) + 1 commit
+4. Dates estimates hain — weekly review mein re-align karo (har Sunday)
+5. Feature tab ✅ jab **test pass + dry run/explain** ho (copy = pending, LEARNING-LOG rule)

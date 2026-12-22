@@ -153,9 +153,17 @@ AuthorizationFilter — route rules (FIRST match wins):
    anything else → authenticated?
         ├─ stamp hai ✓ → CONTROLLER → 200 + list
         └─ stamp nahi ✗ → AuthenticationEntryPoint → 401 + {"message":"Unauthorized"}
+
+GET /users/{id} (stamp = 6, URL = 5) — OWNERSHIP (Day 08):
+   Controller: @AuthenticationPrincipal = 6 (stamp) + @PathVariable = 5 (URL)
+      ▼
+   Service: findById(5) → !currentUserId.equals(id) → 6≠5 → true
+      ▼
+   throw ForbiddenException → handler #8 → 403 + {"message":"Access denied..."}
+   (own id → pass → 200; non-self → 403 pehle → existence chhupa, no enumeration)
 ```
 
-**Layer rule:** filter sirf *stamp / no-stamp* decide karta hai; *status kaunsa* = SecurityConfig + entry point.
+**Layer rule:** filter sirf *stamp / no-stamp* decide karta hai; *status kaunsa* = SecurityConfig + entry point. **Ownership = SERVICE** (controller messenger, repository ko ownership pata hi nahi).
 
 ---
 
@@ -165,11 +173,12 @@ AuthorizationFilter — route rules (FIRST match wins):
 |---|---|---|---|---|---|
 | 1 | GET | `/api/v1/status` | 200 `StatusResponse` | — | protected |
 | 2 | POST | `/api/v1/users` | 201 `{"message":"User registered"}` | 400 validation · 409 duplicate | **public** |
-| 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found | protected |
+| 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found (own) · **403 not yours** | protected + **ownership** |
 | 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | 401 no/invalid token | protected |
 | 5 | POST | `/api/v1/auth/login` | 200 `{"token":"eyJ..."}` | 401 `Invalid credentials!` | **public** |
 
 **Auth:** public = sirf woh jo identity banate hain (register/login). Baaki sab **JWT-protected** — `Authorization: Bearer <token>` header mandatory; missing/tampered/expired → 401. (Login as a public route = chicken-egg fix: token ke liye login chahiye.)
+**Ownership (Day 08):** `/users/{id}` pe service check karta hai `!currentUserId.equals(id)` → `ForbiddenException` → **403**. Non-self id → 403 *existence check se pehle* → no enumeration leak. List endpoint = authenticated tak restricted (admin-only = roles ke saath — PLAN B1).
 
 ---
 
@@ -183,9 +192,10 @@ AuthorizationFilter — route rules (FIRST match wins):
 | `DuplicateEmailException` | 409 | `ex.getMessage()` |
 | `DataIntegrityViolationException` | 409 | fixed (`"Email already registered!"`) |
 | `ResponseStatusException` (login fail) | 401 | `ex.getReason()` (`"Invalid credentials!"`) |
+| `ForbiddenException` (**Day 08**) | **403** | `ex.getMessage()` (`"Access denied..."`) |
 | `Exception` (catch-all) | 500 | fixed (`"Something went wrong"`) + `log.error` server pe |
 
-**Rule:** Service exceptions throw karta hai → advice decide karta hai status.
+**Rule:** Service exceptions throw karta hai → advice decide karta hai status. **8 handlers ab.**
 **Specificity:** exact type > parent type (isiliye 400/404/409 catch-all ko nahi khate).
 **Filter world alag:** JWT filter ki exception advice NAHI pahunchti — filter khud catch karta hai; unauthenticated pe response **entry point** likhta hai (401 + JSON).
 
@@ -213,18 +223,19 @@ CREATE TABLE users (
 ```
 ✅ Done                    🔄 In progress / pending        📌 Roadmap
 ─────────────              ─────────────────────           ─────────
-Status API                 Authorization (ownership —       ShopFlow (proj 2)
-Register + validation       user apna data hi dekhe)        LinkPulse (proj 3)
-Exception layer (7)        Flyway migrations
-GET by id + 404             Pagination (list)
-GET list (findAll)          Integration tests (MockMvc)
-LocalDateTime + datetime(6)
+Status API                 Account management              ShopFlow (proj 2)
+Register + validation       (update/change pwd/delete)      LinkPulse (proj 3)
+Exception layer (8)        Roles (admin vs user)
+GET by id + 404             Flyway migrations
+GET list (findAll)          Pagination (list)
+LocalDateTime + datetime(6) Integration tests (MockMvc)
 JWT: JwtService + login
 JWT filter + SecurityConfig
-401 entry point — ALL TESTED
+401 entry point
+Authorization (ownership) — ALL TESTED
 ```
 
-**Pending changeset:** Day 07 ka code commit ho chuka (`db0b5cd` login, `cc98cc6` filter) — is commit ke saath docs + SecurityConfig bhi ja rahe hain.
+**Pending changeset:** Day 08 ka code (service + exception + handler #8 + controller) — is commit ke saath docs bhi ja rahi hain.
 
 ---
 

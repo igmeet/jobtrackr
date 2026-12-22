@@ -5,6 +5,7 @@ import com.jobtrackr.dto.UserRequest;
 import com.jobtrackr.dto.UserResponse;
 import com.jobtrackr.service.UserService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -24,8 +25,8 @@ public class UserController {
     }
 
     @GetMapping("/api/v1/users/{id}")
-    public ResponseEntity<UserResponse> getUser(@PathVariable Long id) {
-        UserResponse result = userService.getUserById(id);
+    public ResponseEntity<UserResponse> getUser(@PathVariable Long id, @AuthenticationPrincipal Long currentUserId) {
+        UserResponse result = userService.getUserById(id, currentUserId);
         return ResponseEntity.status(200).body(result);
     }
 

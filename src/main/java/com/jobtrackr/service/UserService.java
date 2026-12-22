@@ -5,6 +5,7 @@ import com.jobtrackr.dto.UserRequest;
 import com.jobtrackr.dto.UserResponse;
 import com.jobtrackr.entity.User;
 import com.jobtrackr.exception.DuplicateEmailException;
+import com.jobtrackr.exception.ForbiddenException;
 import com.jobtrackr.exception.NotFoundException;
 import com.jobtrackr.exception.ValidationException;
 import com.jobtrackr.repository.UserRepository;
@@ -57,8 +58,12 @@ public class UserService{
 
 
     // get by id
-    public UserResponse getUserById(Long id) {
+    public UserResponse getUserById(Long id, Long currentUserId) {
         Optional<User> result = userRepository.findById(id);
+
+        if(!currentUserId.equals(id)) {
+            throw new ForbiddenException("Access denied -> You only can access your data");
+        }
 
         if(result.isEmpty()) {
             throw new NotFoundException("User not found");

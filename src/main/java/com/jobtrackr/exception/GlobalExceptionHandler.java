@@ -54,4 +54,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleResponseException(ResponseStatusException ex) {
         return ResponseEntity.status(ex.getStatusCode()).body(new ErrorResponse(ex.getReason()));
     }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ErrorResponse> handleForbiddenRequest(ForbiddenException ex) {
+        return ResponseEntity.status(403).body(new ErrorResponse(ex.getMessage()));
+    }
 }
