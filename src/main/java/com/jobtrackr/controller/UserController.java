@@ -3,15 +3,16 @@ package com.jobtrackr.controller;
 import com.jobtrackr.dto.RegisterResponse;
 import com.jobtrackr.dto.UserRequest;
 import com.jobtrackr.dto.UserResponse;
+import com.jobtrackr.dto.UserUpdateRequest;
 import com.jobtrackr.service.UserService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 
 @RestController
 public class UserController {
+
     private final UserService userService;
 
     public UserController(UserService userService) {
@@ -36,4 +37,11 @@ public class UserController {
         return ResponseEntity.status(200).body(result);
     }
 
+    @PutMapping("/api/v1/users/{id}")
+    public ResponseEntity<UserResponse> updateUser(@PathVariable Long id,
+                                                   @AuthenticationPrincipal Long currentUserId,
+                                                   @RequestBody UserUpdateRequest request) {
+        UserResponse result = userService.updateUser(id, currentUserId, request);
+        return ResponseEntity.status(200).body(result);
+    }
 }
