@@ -1,14 +1,8 @@
 package com.jobtrackr.service;
 
-import com.jobtrackr.dto.RegisterResponse;
-import com.jobtrackr.dto.UserRequest;
-import com.jobtrackr.dto.UserResponse;
-import com.jobtrackr.dto.UserUpdateRequest;
+import com.jobtrackr.dto.*;
 import com.jobtrackr.entity.User;
-import com.jobtrackr.exception.DuplicateEmailException;
-import com.jobtrackr.exception.ForbiddenException;
-import com.jobtrackr.exception.NotFoundException;
-import com.jobtrackr.exception.ValidationException;
+import com.jobtrackr.exception.*;
 import com.jobtrackr.repository.UserRepository;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -117,6 +111,35 @@ public class UserService{
         user.setEmail(request.email());
         userRepository.save(user);
         return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getCreatedAt());
+    }
+
+    // change password
+    public ChangePasswordResponse updatePassword(Long id, Long currentUserId, ChangePasswordRequest request) {
+        if (request.oldPassword() == null || request.oldPassword().isBlank()) {
+            throw new ValidationException("Old Entered Password Is Missing");
+        }
+
+        if (request.newPassword() == null || request.newPassword().isBlank()) {
+            throw new ValidationException("New Entered Password Is Missing");
+        }
+
+        if (!currentUserId.equals(id)) {
+            throw new ForbiddenException("Access denied -> You only can access your data");
+        }
+
+        Optional<User> result = userRepository.findById(id);
+
+        if (result.isEmpty()) {
+            throw new NotFoundException("User not found");
+        }
+
+        User user = result.get();
+        if (!encoder.matches(request.oldPassword(), user.getPasswordHash())) {
+            throw new InvalidOldPasswordException("Old Password Is Incorrect");
+        }
+        user.setPasswordHash(encoder.encode(request.newPassword()));
+        userRepository.save(user);
+        return new ChangePasswordResponse("Password Changed Successfully");
     }
 }
 

@@ -4,6 +4,7 @@ import com.jobtrackr.config.JwtService;
 import com.jobtrackr.dto.LoginRequest;
 import com.jobtrackr.dto.LoginResponse;
 import com.jobtrackr.entity.User;
+import com.jobtrackr.exception.ValidationException;
 import com.jobtrackr.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -26,6 +27,16 @@ public class AuthService {
     }
 
     public LoginResponse login(LoginRequest request) {
+
+        // validation for empty key and values
+        if(request.email() == null || request.email().isBlank()) {
+            throw new ValidationException("Email field is missing");
+        }
+
+        if(request.password() == null || request.password().isBlank()) {
+            throw new ValidationException("Password field is missing");
+        }
+
         // 1. find user by email
         Optional<User> optional = Optional.ofNullable(userRepository.findByEmail(request.email()));
 

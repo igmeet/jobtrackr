@@ -59,4 +59,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleForbiddenRequest(ForbiddenException ex) {
         return ResponseEntity.status(403).body(new ErrorResponse(ex.getMessage()));
     }
+
+    @ExceptionHandler(InvalidOldPasswordException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidOldPassword(InvalidOldPasswordException ex) {
+        return ResponseEntity.status(403).body(new ErrorResponse(ex.getMessage()));
+    }
 }

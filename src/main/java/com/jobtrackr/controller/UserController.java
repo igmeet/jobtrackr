@@ -1,9 +1,6 @@
 package com.jobtrackr.controller;
 
-import com.jobtrackr.dto.RegisterResponse;
-import com.jobtrackr.dto.UserRequest;
-import com.jobtrackr.dto.UserResponse;
-import com.jobtrackr.dto.UserUpdateRequest;
+import com.jobtrackr.dto.*;
 import com.jobtrackr.service.UserService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -42,6 +39,15 @@ public class UserController {
                                                    @AuthenticationPrincipal Long currentUserId,
                                                    @RequestBody UserUpdateRequest request) {
         UserResponse result = userService.updateUser(id, currentUserId, request);
+        return ResponseEntity.status(200).body(result);
+    }
+
+    @PutMapping("/api/v1/users/{id}/password")
+    public ResponseEntity<ChangePasswordResponse> changePassword(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Long currentUserId,
+            @RequestBody ChangePasswordRequest request) {
+        ChangePasswordResponse result = userService.updatePassword(id, currentUserId, request);
         return ResponseEntity.status(200).body(result);
     }
 }
