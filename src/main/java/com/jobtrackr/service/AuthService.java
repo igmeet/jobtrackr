@@ -10,7 +10,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-
 import java.util.Optional;
 
 @Service
@@ -28,6 +27,7 @@ public class AuthService {
 
     public LoginResponse login(LoginRequest request) {
 
+
         // validation for empty key and values
         if(request.email() == null || request.email().isBlank()) {
             throw new ValidationException("Email field is missing");
@@ -37,14 +37,15 @@ public class AuthService {
             throw new ValidationException("Password field is missing");
         }
 
+
         // 1. find user by email
         Optional<User> optional = Optional.ofNullable(userRepository.findByEmail(request.email()));
+
 
         // 2. user nahi mila ya password galat → SAME error
         if (optional.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials!");
         }
-
 
 
         // 3. both ok → mint token
@@ -55,7 +56,6 @@ public class AuthService {
         }
 
         String token = jwtService.generateToken(user.getId());
-
 
 
         // 4. wrap and return

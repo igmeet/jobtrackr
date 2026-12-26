@@ -50,4 +50,10 @@ public class UserController {
         ChangePasswordResponse result = userService.updatePassword(id, currentUserId, request);
         return ResponseEntity.status(200).body(result);
     }
+
+    @DeleteMapping("/api/v1/users/{id}")
+    public ResponseEntity<DeleteUserResponse> deleteAccount(@PathVariable Long id, @AuthenticationPrincipal Long currentUserId) {
+        DeleteUserResponse result = userService.deleteAccount(id, currentUserId);
+        return ResponseEntity.status(200).body(result);
+    }
 }

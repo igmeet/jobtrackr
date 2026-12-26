@@ -113,7 +113,7 @@ public class UserService{
         return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getCreatedAt());
     }
 
-    // change password
+    // change password -> put id
     public ChangePasswordResponse updatePassword(Long id, Long currentUserId, ChangePasswordRequest request) {
         if (request.oldPassword() == null || request.oldPassword().isBlank()) {
             throw new ValidationException("Old Entered Password Is Missing");
@@ -140,6 +140,23 @@ public class UserService{
         user.setPasswordHash(encoder.encode(request.newPassword()));
         userRepository.save(user);
         return new ChangePasswordResponse("Password Changed Successfully");
+    }
+
+    // delete user
+    public DeleteUserResponse deleteAccount(Long id, Long currentUserId) {
+        if (!currentUserId.equals(id)) {
+            throw new ForbiddenException("Access denied -> You only can access your data");
+        }
+
+        Optional<User> result = userRepository.findById(id);
+
+        if (result.isEmpty()) {
+            throw new NotFoundException("User not found");
+        }
+
+        User user = result.get();
+        userRepository.delete(user);
+        return new DeleteUserResponse("User Deleted Successfully");
     }
 }
 
