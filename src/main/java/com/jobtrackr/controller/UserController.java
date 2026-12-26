@@ -29,8 +29,8 @@ public class UserController {
     }
 
     @GetMapping("/api/v1/users")
-    public ResponseEntity<List<UserResponse>> getAll() {
-        List<UserResponse> result = userService.getAllUser();
+    public ResponseEntity<List<UserResponse>> getAll(@AuthenticationPrincipal Long currentUserId) {
+        List<UserResponse> result = userService.getAllUser(currentUserId);
         return ResponseEntity.status(200).body(result);
     }
 

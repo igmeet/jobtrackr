@@ -19,18 +19,28 @@ public class User {
     private String email;
     private String passwordHash;
     private LocalDateTime createdAt;
+    private String role;
+
+    public String getRole() {
+        return role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
 
     // hibernate uses this
     public User() {
 
     }
 
-    public User(Long id, String name, String email, String passwordHash, LocalDateTime createdAt) {
+    public User(Long id, String name, String email, String passwordHash, LocalDateTime createdAt, String role) {
         this.id = id;
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
         this.createdAt = createdAt;
+        this.role = role;
     }
 
     public Long getId() {

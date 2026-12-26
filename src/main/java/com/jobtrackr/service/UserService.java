@@ -4,6 +4,7 @@ import com.jobtrackr.dto.*;
 import com.jobtrackr.entity.User;
 import com.jobtrackr.exception.*;
 import com.jobtrackr.repository.UserRepository;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
@@ -36,7 +37,6 @@ public class UserService{
             throw new ValidationException("Password field is missing");
         }
 
-
         User existing = userRepository.findByEmail(request.getEmail());
 
         if(existing != null) {
@@ -45,7 +45,7 @@ public class UserService{
 
         String hashedPassword = encoder.encode(request.getPassword());
 
-        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, LocalDateTime.now());
+        User user = new User(null, request.getName(), request.getEmail(), hashedPassword, LocalDateTime.now(), "USER");
         userRepository.save(user);
 
         return new RegisterResponse("User registered");
@@ -69,15 +69,29 @@ public class UserService{
     }
 
     // getAll
-    public List<UserResponse> getAllUser() {
+    public List<UserResponse> getAllUser(Long currentUserId) {
+
+
+        Optional<User> result = userRepository.findById(currentUserId);
+
+        if(result.isEmpty()) {
+            throw new ForbiddenException("Access Admin Allowed only");
+        }
+
+        User user = result.get();
+
+        if (!"ADMIN".equals(user.getRole())) {
+            throw new ForbiddenException("Admins only");
+        }
+
         List<User> allUsers = userRepository.findAll();
 
-        List<UserResponse> result = new ArrayList<>();
+        List<UserResponse> listUser = new ArrayList<>();
 
         for(User u : allUsers) {
-            result.add(new UserResponse(u.getId(), u.getName(), u.getEmail(), u.getCreatedAt()));
+            listUser.add(new UserResponse(u.getId(), u.getName(), u.getEmail(), u.getCreatedAt()));
         }
-        return result;
+        return listUser;
     }
 
     // update by id
