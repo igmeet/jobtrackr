@@ -174,11 +174,16 @@ GET /users/{id} (stamp = 6, URL = 5) — OWNERSHIP (Day 08):
 | 1 | GET | `/api/v1/status` | 200 `StatusResponse` | — | protected |
 | 2 | POST | `/api/v1/users` | 201 `{"message":"User registered"}` | 400 validation · 409 duplicate | **public** |
 | 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found (own) · **403 not yours** | protected + **ownership** |
-| 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | 401 no/invalid token | protected |
-| 5 | POST | `/api/v1/auth/login` | 200 `{"token":"eyJ..."}` | 401 `Invalid credentials!` | **public** |
+| 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | 401 no/invalid token · **403 not admin** | protected + **ROLE (admin-only, Day 09)** |
+| 5 | POST | `/api/v1/auth/login` | 200 `{"token":"eyJ..."}` | 400 missing fields · 401 `Invalid credentials!` | **public** |
+| 6 | PUT | `/api/v1/users/{id}` | 200 `UserResponse` (updated) | 400 validation · 403 not yours · 404 · **409 email of another** | protected + ownership |
+| 7 | PUT | `/api/v1/users/{id}/password` | 200 `{"message":"Password Changed..."}` | 400 missing fields · 403 not yours / wrong old · 404 | protected + ownership |
+| 8 | DELETE | `/api/v1/users/{id}` | 200 `{"message":"User Deleted..."}` | 403 not yours · 404 | protected + ownership |
 
 **Auth:** public = sirf woh jo identity banate hain (register/login). Baaki sab **JWT-protected** — `Authorization: Bearer <token>` header mandatory; missing/tampered/expired → 401. (Login as a public route = chicken-egg fix: token ke liye login chahiye.)
-**Ownership (Day 08):** `/users/{id}` pe service check karta hai `!currentUserId.equals(id)` → `ForbiddenException` → **403**. Non-self id → 403 *existence check se pehle* → no enumeration leak. List endpoint = authenticated tak restricted (admin-only = roles ke saath — PLAN B1).
+**Ownership (Day 08):** `/users/{id}` pe service check karta hai `!currentUserId.equals(id)` → `ForbiddenException` → **403**. Non-self id → 403 *existence check se pehle* → no enumeration leak.
+**Roles (Day 09):** `GET /users` list = **ADMIN-only** — service mein fresh DB check (`"ADMIN".equals(role)`) → non-admin 403 `"Admins only"`. Token mein role kabhi nahi (identity-only rule); demote = turant effective. Purane users role=NULL → USER (least privilege: register defaults `"USER"`).
+**Login validation (Day 09):** email/password null-blank → **400** *find/matches se pehle* (boundary rule — client typo pe 500 nahi).
 
 ---
 
@@ -192,10 +197,11 @@ GET /users/{id} (stamp = 6, URL = 5) — OWNERSHIP (Day 08):
 | `DuplicateEmailException` | 409 | `ex.getMessage()` |
 | `DataIntegrityViolationException` | 409 | fixed (`"Email already registered!"`) |
 | `ResponseStatusException` (login fail) | 401 | `ex.getReason()` (`"Invalid credentials!"`) |
-| `ForbiddenException` (**Day 08**) | **403** | `ex.getMessage()` (`"Access denied..."`) |
+| `ForbiddenException` (**Day 08**) | **403** | `ex.getMessage()` (`"Access denied..."`, `"Admins only"`) |
+| `InvalidOldPasswordException` (**Day 09**) | **403** | `ex.getMessage()` (`"Old Password Is Incorrect"`) |
 | `Exception` (catch-all) | 500 | fixed (`"Something went wrong"`) + `log.error` server pe |
 
-**Rule:** Service exceptions throw karta hai → advice decide karta hai status. **8 handlers ab.**
+**Rule:** Service exceptions throw karta hai → advice decide karta hai status. **9 handlers ab.**
 **Specificity:** exact type > parent type (isiliye 400/404/409 catch-all ko nahi khate).
 **Filter world alag:** JWT filter ki exception advice NAHI pahunchti — filter khud catch karta hai; unauthenticated pe response **entry point** likhta hai (401 + JSON).
 
@@ -209,12 +215,15 @@ CREATE TABLE users (
   name          VARCHAR(255),
   email         VARCHAR(255) UNIQUE,      -- UK constraint (Day 04)
   password_hash VARCHAR(255),             -- BCrypt — kabhi plain nahi
-  created_at    DATETIME(6)               -- LocalDateTime (Day 06)
+  created_at    DATETIME(6),              -- LocalDateTime (Day 06)
+  role          VARCHAR(255)              -- 'ADMIN'/'USER' (Day 09) — purane rows NULL = USER
 );
 ```
 
-- `ddl-auto=update` — **dev only**: naye tables/columns banata hai, **existing column type/constraint alter NAHI karta** → (dev mein drop + recreate)
+- `ddl-auto=update` — **dev only**: naye tables/columns banata hai, **existing column type/constraint alter NAHI karta** → (dev mein drop + recreate). Day 09 mein `role` column isne **khud add kiya** (restart pe) — purane users NULL.
 - Timestamps: `LocalDateTime.now()` service mein set hote hain
+- Admin seed (abhi manual): `UPDATE users SET role='ADMIN' WHERE id=4;` (baad mein: seed script / first-user-admin)
+- Refresh token aane pe: nayi table `refresh_tokens` (module 4)
 
 ---
 
@@ -223,19 +232,21 @@ CREATE TABLE users (
 ```
 ✅ Done                    🔄 In progress / pending        📌 Roadmap
 ─────────────              ─────────────────────           ─────────
-Status API                 Account management              ShopFlow (proj 2)
-Register + validation       (update/change pwd/delete)      LinkPulse (proj 3)
-Exception layer (8)        Roles (admin vs user)
-GET by id + 404             Flyway migrations
-GET list (findAll)          Pagination (list)
-LocalDateTime + datetime(6) Integration tests (MockMvc)
+Status API                 Refresh token / logout          ShopFlow (proj 2)
+Register + validation       Flyway migrations               LinkPulse (proj 3)
+Exception layer (9)         Pagination (list)
+GET by id + 404             Integration tests (MockMvc)
+GET list (now admin-only)   Unit tests (MockMvc services)
+LocalDateTime + datetime(6)
 JWT: JwtService + login
 JWT filter + SecurityConfig
 401 entry point
-Authorization (ownership) — ALL TESTED
+Ownership (403)
+Account mgmt: update/change-pwd/delete
+Roles: column + admin-only list — ALL TESTED
 ```
 
-**Pending changeset:** Day 08 ka code (service + exception + handler #8 + controller) — is commit ke saath docs bhi ja rahi hain.
+**Pending changeset:** Day 09 ke 4 commits (`d292ba7` update, `c20ae33` change-pwd + login fix, `f269932` delete, `dd599f4` roles) code pe push ho chuke — is commit ke saath **docs ×4** ja rahi hain.
 
 ---
 

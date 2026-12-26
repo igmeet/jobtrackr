@@ -15,7 +15,7 @@
 |---|---|---|---|
 | **P1 — Foundation** | setup, register, exceptions, GETs, LocalDateTime | Dec 07 – Dec 16 | ✅ DONE (Day 01-06) |
 | **P2 — JWT Auth** | JwtService, login, filter, SecurityConfig, 401 | Dec 17 – Dec 20 | ✅ DONE (Day 07) |
-| **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 26 | ⏳ NEXT |
+| **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 26 | 🔄 mod 1–3 ✅ (Day 08–09), **mod 4 next** |
 | **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 27 – Jan 03 | 📋 |
 | **P5 — Quality** | Flyway, pagination, filters, unit + integration tests | Jan 04 – Jan 11 | 📋 |
 | **P6 — Insights + polish** | dashboard stats, API docs, logging, final review | Jan 12 – Jan 18 | 📋 |
@@ -29,16 +29,17 @@
 
 ## 2. BUILD STATUS (ab tak vs baaki)
 
-### ✅ Done (Day 01–07 — commits `f2fe4e0` → `7f3d76e`)
-- Foundation: layered arch, MySQL, register + validation + BCrypt, exception layer (7 handlers), GET by id/list, LocalDateTime
+### ✅ Done (Day 01–09 — commits `f2fe4e0` → `dd599f4`)
+- Foundation: layered arch, MySQL, register + validation + BCrypt, exception layer (9 handlers), GET by id/list, LocalDateTime
 - JWT: `JwtService`, login endpoint, `JwtAuthenticationFilter`, `SecurityConfig` (stateless + route rules + 401 entry point) — **fully tested**
+- P3 (Day 08–09): ownership 403 · account mgmt (update/change-pwd/delete) · login validation fix · **roles (admin-only list)** — all tested
 - Docs ×4 + GitHub + run config
 
 ### 📊 Count
 | | Modules | Status |
 |---|---|---|
 | Foundation features | 6/6 | ✅ 100% |
-| Security features | 1/5 | 🔄 20% (authn done, authz+roles+account+refresh pending) |
+| Security features | 4/5 | 🔄 80% (authn+authz+account+roles done, **refresh/logout pending**) |
 | Product domain (JobApplication) | 0/6 | 📋 0% — **the actual product abhi nahi bana** |
 | Engineering quality | 0/5 | 📋 0% |
 
@@ -54,12 +55,12 @@
 - [x] Exception layer — 7 handlers (400/404×2/409×2/401/500)
 - [x] GET by id + GET list + LocalDateTime timestamps
 
-### B. Security & Identity 🔄 (P2 done, P3 pending)
+### B. Security & Identity 🔄 (P2 + P3 mod 1–3 done, mod 4 pending)
 - [x] JWT login + filter + protected routes (authn)
-- [ ] **Authorization (ownership)** — user apna hi data dekhe → 403
-- [ ] Roles: admin vs user (authorities fill + admin routes)
-- [ ] Update profile / change password / delete account
-- [ ] Refresh token + logout (token lifetime strategy)
+- [x] **Authorization (ownership)** — user apna hi data dekhe → 403
+- [x] Roles: admin vs user — list endpoint admin-only (fresh DB check)
+- [x] Update profile / change password / delete account
+- [ ] Refresh token + logout (token lifetime strategy) ← **P3 mod 4, NEXT**
 
 ### C. JobApplication — THE PRODUCT 📋 (P4)
 - [ ] `JobApplication` entity + `job_applications` table (company, role, jobUrl, location, status, notes, appliedAt, updatedAt)
@@ -91,10 +92,10 @@
 
 | # | Module | Steps | Est. | Status |
 |---|---|---|---|---|
-| 1 | Authorization (ownership) | concept → stamp read in service → ownership rules (403) → test A-tries-B | ~1 session | ⏳ NEXT |
-| 2 | Account mgmt | update profile + change password (old verify!) + delete own account | ~1 session | 📋 |
-| 3 | Roles (admin/user) | authorities fill → admin-only routes | ~1 session | 📋 |
-| 4 | Refresh token / logout | 2-token strategy or denylist | ~1 session | 📋 |
+| 1 | Authorization (ownership) | concept → stamp read in service → ownership rules (403) → test A-tries-B | ~1 session | ✅ DONE (Day 08) |
+| 2 | Account mgmt | update profile + change password (old verify!) + delete own account | ~1 session | ✅ DONE (Day 09) |
+| 3 | Roles (admin/user) | role column → fresh DB check → admin-only list | ~1 session | ✅ DONE (Day 09) |
+| 4 | Refresh token / logout | 2-token strategy or denylist | ~1 session | ⏳ NEXT (story done) |
 | 5 | JobApplication entity | entity + repo + DTOs + migration + CRUD tests | ~2 sessions | 📋 |
 | 6 | Status state machine | enum + transition rules + 400 on illegal | ~1 session | 📋 |
 | 7 | Filters + pagination | status/company filter, Pageable | ~½–1 session | 📋 |
@@ -154,6 +155,23 @@ EOD review:
 - BLOCKED: —
 - Bugs fixed: inverted condition (`!equals`), repeat `Long ==` trap, 401-language on 403 message
 - Note: **ab tak ka biggest realization — product (JobApplication) abhi bana hi nahi; P4 = real milestone**
+
+#### 25–26 Dec 2026 — Day 09 ✅ (P3 modules 2 + 3)
+Focus: Account management (3 features) + Roles END-TO-END
+Time: ~5 hrs (2 din)
+
+Goals:
+- [x] Update profile — `PUT /users/{id}` (5 checks, email self-exclusion, record accessor lesson)
+- [x] Change password — `matches()` old verify, handler #9, login 500 root-cause fix (stack trace)
+- [x] Delete account — `@DeleteMapping`, old-token-404 proof
+- [x] Roles — role column, MySQL CLI, admin-only list (Option A), B1 live
+
+EOD review:
+- DONE: **Module 2** (`d292ba7`, `c20ae33`, `f269932`) + **Module 3** (`dd599f4`) — sab tested (401/403/404/409/400 sab statuses live)
+- LEFT: **Module 4: refresh token + logout** (story suni, code pending) → P4 JobApplication
+- BLOCKED: —
+- Bugs: copy-paste controller (getUserById), role-check vanished during fix, `paswrod` typo → 500; mentor misread (student caught)
+- Note: *token stateless hai — password change/delete se nahi marta; asli logout = refresh token revoke (module 4)*
 
 ---
 

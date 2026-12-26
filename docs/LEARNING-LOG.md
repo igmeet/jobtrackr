@@ -574,6 +574,64 @@ public class ForbiddenException extends RuntimeException {
 
 ---
 
+## Day 09 — Account Management + Roles (P3 Modules 2 & 3)
+
+**Date:** 2026-12-25 → 2026-12-26
+
+**Features completed:**
+- [x] **Update Profile** — `PUT /api/v1/users/{id}` (`d292ba7`):
+  - `UserUpdateRequest` record (name + email — **password kabhi nahi**)
+  - Service 5 checks: validation (400) → ownership (403) → exists (404) → email owned by OTHER (409) → apply + save + return
+  - Email self-exclusion rule: `existing != null && !existing.getId().equals(currentUserId)` — apna email same = OK, doosron ka = 409
+  - Design: URL = `/users/{id}` (Option A — ownership pattern reuse) NOT `/me`
+  - Tests: 200 update (DB row proof meetk2) · 403 other's id · 409 other's email · 400 blank · 401 no token
+- [x] **Change Password** — `PUT /api/v1/users/{id}/password` (`c20ae33`):
+  - `ChangePasswordRequest(oldPassword, newPassword)` + `ChangePasswordResponse` records
+  - **New API: `BCryptPasswordEncoder.matches(raw, hash)`** — verify (salt hash ke andar); raw ko hash se kabhi string-compare nahi
+  - Wrong old password → **403** (locked: identity hai, proof nahi — 401 = identity hi nahi)
+  - `InvalidOldPasswordException` + **handler #9** → 403
+  - Tests: 200 change · 403 wrong old · 400 blanks (alag messages) · 403 other's id · 401 no token · **login new → 200, old → 401**
+- [x] **Login validation fix** (500 → 400): stack trace root cause = `"paswrod"` typo → `password=null` → BCrypt `IllegalArgumentException: rawPassword cannot be null` → catch-all 500. Fix: email/password null-blank checks **find/matches se PEHLE** (boundary rule)
+- [x] **Delete Account** — `DELETE /api/v1/users/{id}` (`f269932`):
+  - `@DeleteMapping` (4th REST verb), no body, `DeleteUserResponse`
+  - Service: ownership (403) → exists (404) → `userRepository.delete(user)` (inherited) → 200
+  - Check-question proof: **delete ke baad purana token → filter PASS (DB-blind, signature valid) → service → 404** (not 401!)
+  - Tests: 200 · 403 · 401 · 404 double-delete · 404 old-token GET · 401 login (user gayab)
+- [x] **Roles (ADMIN vs USER)** — P3 Module 3 (`dd599f4`):
+  - Authorization ka **teesra dimension**: login check (401) / ownership (403) / **role (403)**
+  - `role` column (ddl-auto=update ne khud add ki) · purane users NULL · register defaults **`"USER"`** (least privilege)
+  - Admin banaya **manual SQL** se: `UPDATE users SET role='ADMIN' WHERE id=4` (MySQL CLI sikha — full-path exe, `USE`, `;`, invisible password)
+  - **Design locked: Option A (fresh DB check in service)** vs Option B (token claim) — Day 08 rule *"token = identity only"* + demote = turant effective; 1 extra query acceptable
+  - `getAllUser(currentUserId)`: caller load → `"ADMIN".equals(role)` (literal-first, NULL-safe) → findAll
+  - Tests: 403 robin (USER) · 200 meet (ADMIN) + list · 401 · 200 own-profile regression → **B1 decision LIVE**
+
+**Concepts understood:**
+- **Record accessors:** `request.name()` — NOT `getName()` (records mein get-prefix nahi) — wapas class likhne ki zaroorat nahi thi
+- **`matches(raw, hash)`** = BCrypt verify; `encode` = one-way banata
+- **Stateless token = password change/delete se NAHI marta** (24h tak valid) — asli revocation = module 4 (refresh/logout)
+- **Stack trace reading:** top 3 lines = exception class + message + hamari frame; symptom (500) vs root cause (null password)
+- **Boundary rule:** garbage input ko processing se PEHLE roko — `matches()` null na dekhe
+- **3rd authz dimension (role)** = "tum kaunsi category ke ho" — ownership se alag ("ye cheez tumhari")
+- **Option A vs B trade-off:** fresh DB (accurate, extra query) vs token claim (zero query, stale 24h) — Day 08 ka rule decide karta hai
+- **Literal-first equals:** `"ADMIN".equals(role)` — NULL role pe false, NPE nahi (wahi null-first family: `null || isBlank`)
+- **MySQL CLI basics:** `mysql -u root -p` (full path), `USE db;`, `SELECT/UPDATE`, `;` mandatory, password invisible while typing
+
+**Bugs/debugging lessons:**
+1. **Copy-paste bug:** controller mein `getUserById` reh gaya update ke jagah → 200 but **silently wrong** (update dead) — fix: service call ka naam check
+2. **Record→class detour:** `getName()` record pe compile-error → class bana diya → wapas record + `name()` (concept tha missing, solution galat tha)
+3. **Role check gayab** Optional-fix karte waqt (block delete) → feature dead — IDE "unused variable" = signal
+4. **Meri galti (mentor):** student ke sahi code ko galat "placement mistake" bola — student ne catch kiya → **dhyaan se padhna** (feedback: detail mein, plain English, medium length)
+5. Wrong URL → entry point 401 (route rules) ≠ code bug; 500 stack trace = asli code issue
+
+**Student feedback (style):** explanations detail mein + plain English + **medium length** (na code-words, na bahut bada)
+
+**Pending / Next session objective:**
+- [ ] **P3 Module 4: Refresh token + logout** — story suni (2-token strategy, refresh table, logout = refresh delete); ab code
+- [ ] Phir P4: JobApplication (the actual product — biggest gap)
+- [ ] Backlog: Flyway · pagination · unit/integration tests
+
+---
+
 ## Overall 3-Project Roadmap
 
 - [ ] **Project 1: JobTrackr** ← CURRENT (Foundation → Intermediate → Professional)

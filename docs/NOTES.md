@@ -350,6 +350,69 @@ GET  /api/v1/users/{id}  →  get one
 
 **Signature change rule:** params badle → **caller + callee DONO** update ("cannot be applied to given types" = caller purane shape mein)
 
+## 22. Account Management (update / change password / delete) ✅
+
+**REST verbs (4 complete):** GET=read · POST=create · **PUT=update (full replace)** · **DELETE=delete**
+- PUT = client poora naya state bhejta hai (PATCH = partial — abhi PUT)
+- DELETE mein **body nahi** — sab path (`{id}`) mein
+
+**Update profile:**
+- `UserUpdateRequest(name, email)` record — **password kabhi nahi** (alag feature, dono kabhi mix nahi)
+- Email uniqueness **self-exclusion:** `findByEmail` apna hi record la sakta → rule: `existing != null && !existing.getId().equals(currentUserId)` → sirf **doosron ka** email 409, apna same = OK
+- Order: validation → ownership → 404 → 409 → apply+save
+
+**Change password:**
+- `BCryptPasswordEncoder.matches(rawPassword, hash)` = **verify** (salt hash ke andar hota hai, re-hash karke compare). `encode` = banata, `matches` = check. **Raw ko hash se kabhi direct string-compare mat karo.**
+- Do password: old (verify) + new (encode) — old galat → **403** (identity hai, proof nahi; 401 = identity hi nahi — locked decision)
+- Client ka ek typo = 500 na ho → **processing se pehle validate** (boundary rule)
+
+**Delete account:**
+- `@DeleteMapping` + `userRepository.delete(user)` (Spring Data inherited — repo mein extra code nahi)
+- Ownership first → 404 (double-delete clean) → delete
+
+**Stateless ka asli baat (bada lesson):**
+- Password change / account delete → **purana JWT abhi bhi valid** (24h) — filter DB-blind hai (sirf signature+expiry)
+- Token ≠ password. **Asli logout/revocation = module 4** (refresh token DB se delete)
+
+## 23. Roles (ADMIN vs USER) ✅
+
+**Authorization ke 3 dimensions:**
+1. Login check (401) — SecurityConfig
+2. Ownership (403) — "ye cheez tumhari?" — service
+3. **Role (403)** — "tum kaunsi category ke ho?" — service ← naya
+
+**Schema:** `role` column (default USER) · `ddl-auto=update` khud add karta hai · purane rows **NULL**
+
+**Least privilege:** register pe hamesha `"USER"` — naya bande ko kam se kam power (promote tab tak nahi jab tak explicitly na karo). NULL = zero power (safe default).
+
+**Design: Option A (fresh DB) vs Option B (token claim):**
+| | A — DB se har request | B — token mein role |
+|---|---|---|
+| Fresh | ✅ demote turant | ❌ purana role 24h (stale) |
+| Cost | 1 extra query | 0 |
+- **A locked** — Day 08 rule: *token = identity only, never permissions* + extra query humare scale pe free
+
+**Check order:** caller load → role check → **baad mein** `findAll` (deny pehle, poora table non-admin ke liye mat load)
+
+**NULL-safe string compare:** `"ADMIN".equals(role)` — **literal aage** → NULL pe `false`, NPE nahi. Ulta (`role.equals(...)`) → NULL role = crash 500. (Same family: `null || isBlank` — null ko kabhi method tak mat pahunchne do.)
+
+**MySQL CLI (basics):** `mysql -u root -p` (PATH broken ho toh full path `...\MySQL Server 8.0\bin\mysql.exe`) → `USE jobtrackr;` → queries → `exit`. Har statement `;`. Password typing pe dikhta nahi (normal). Admin seed: `UPDATE users SET role='ADMIN' WHERE id=4;`
+
+## 24. Debugging: Stack Trace Reading ✅
+
+**Symptom vs root cause:** 500 "Something went wrong" = catch-all ka **mask**; asli cheez console mein `log.error` ke saath.
+
+**Top 3 lines padho (neeche-scroll mat karo pehle):**
+```
+java.lang.IllegalArgumentException: rawPassword cannot be null   ← exception + reason
+    at BCryptPasswordEncoder.matches(...)                        ← kaunsi library
+    at AuthService.login(AuthService.java:42)                   ← HAMARI line — yahi fix karo
+```
+
+**Live case:** client ne `"paswrod"` (typo) bheja → Jackson ne ignore kiya → `password=null` → `matches(null)` → BCrypt ne `IllegalArgumentException` phenka → catch-all 500. **Fix = validation boundary pe** (null/blank → 400) — `matches()` tak null na pahunche.
+
+**Alag cheez — wrong URL:** unmatched path → route rules → entry point **401** (code bug NAHI — request controller tak gayi hi nahi). 401-route-issue vs 500-code-issue dono alag hain.
+
 ## Interview One-Liners (collect karte jao)
 
 - *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.
