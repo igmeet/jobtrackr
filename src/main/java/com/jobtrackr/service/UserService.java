@@ -71,15 +71,18 @@ public class UserService{
     // getAll
     public List<UserResponse> getAllUser(Long currentUserId) {
 
-
+        // row nikaldi current user ki
         Optional<User> result = userRepository.findById(currentUserId);
 
+        // checks if user is empty
         if(result.isEmpty()) {
             throw new ForbiddenException("Access Admin Allowed only");
         }
 
+        // got whole user details
         User user = result.get();
 
+        // checking role, literal in front bcz value are already null we dont want null values to go to .equals()
         if (!"ADMIN".equals(user.getRole())) {
             throw new ForbiddenException("Admins only");
         }
