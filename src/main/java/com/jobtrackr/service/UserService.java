@@ -79,7 +79,7 @@ public class UserService{
             throw new ForbiddenException("Access Admin Allowed only");
         }
 
-        // got whole user details
+        // give value of user if present
         User user = result.get();
 
         // checking role, literal in front bcz value are already null we dont want null values to go to .equals()
