@@ -1,10 +1,7 @@
 package com.jobtrackr.service;
 
 import com.jobtrackr.config.JwtService;
-import com.jobtrackr.dto.LoginRequest;
-import com.jobtrackr.dto.LoginResponse;
-import com.jobtrackr.dto.RefreshRequest;
-import com.jobtrackr.dto.RefreshResponse;
+import com.jobtrackr.dto.*;
 import com.jobtrackr.entity.RefreshToken;
 import com.jobtrackr.entity.User;
 import com.jobtrackr.exception.ValidationException;
@@ -104,12 +101,31 @@ public class AuthService {
 
         // refresh row mein userId = 4 → users table check: 4 zinda hai?
         if (userRepository.findById(refreshToken.getUserId()).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Refresh Token & User not exist!");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Refresh Token!");
         }
 
         // if sab pass than -> NAYA access (15 min)
         String accessToken = jwtService.generateToken(refreshToken.getUserId());
 
         return new RefreshResponse(accessToken);
+    }
+
+
+    public LogoutResponse logout(RefreshRequest request) {
+
+        // validate -> if blank what? -> token
+        if(request.refreshToken() == null || request.refreshToken().isBlank()) {
+            throw new ValidationException("Refresh Token is missing");
+        }
+
+        // findByToken
+        RefreshToken refreshToken = refreshTokenRepository.findByToken(request.refreshToken());
+
+        // delete if token exist
+        if(refreshToken != null) {
+          refreshTokenRepository.delete(refreshToken);
+        }
+
+        return new LogoutResponse("Logged Out Successfully!");
     }
 }

@@ -632,6 +632,48 @@ public class ForbiddenException extends RuntimeException {
 
 ---
 
+## Day 10 — Refresh Token + Logout (P3 Module 4, P3 COMPLETE)
+
+**Date:** 2026-12-27 → 2026-12-29
+
+**Features completed:**
+- [x] **Config:** access TTL `24h → 15 min` (`jwt.expiration=900000`), refresh TTL `7 din` (`jwt.refresh-expiration=604800000`) — gitignored properties
+- [x] **`RefreshToken` entity + `RefreshTokenRepository`** (`8a51087`): `refresh_tokens` table (`token` unique, `userId`, `expiresAt`) + `findByToken`
+- [x] **Login returns BOTH tokens** (`LoginResponse(accessToken, refreshToken)`): JWT access + random `UUID.randomUUID()` refresh, DB row save with `expiresAt = now + Duration.ofMillis(refreshExpiration)` (after password check)
+- [x] **`POST /api/v1/auth/refresh`** (`RefreshRequest`/`RefreshResponse`): 5 steps — blank → 400 · row missing → 401 · `isBefore(now)` expired → 401 · `userRepository.findById(...).isEmpty()` ghost user → 401 · else `generateToken(getUserId())` → 200 new access. All 401s **same message** `"Invalid Refresh Token!"` (anti-enumeration). Route `permitAll`.
+- [x] **`POST /api/v1/auth/logout`**: reuse `RefreshRequest` + `LogoutResponse(String message)` · blank → 400 · `findByToken` → `refreshTokenRepository.delete(row)` if present · missing row → **no action, still 200** (**Option B locked: idempotent logout**). Route `permitAll`.
+- [x] **Tests ALL PASS:** login dono keys + DB row (+7 din exact) · refresh no-header → 200 · new access → `GET /users/4` = meet (`sub=4`) · blank → 400 · fake → 401 · deleted-user → 401 · 10-sec expiry trick → 401 (config reverted) · logout → 200 → same refresh `/refresh` → 401 (chain broken) · fake/double logout → 200 · blank → 400 · DB row gone · login/refresh regression
+- [x] Flow check (§12): student explained logout → `/refresh` 401 + old access 15-min survival correctly (one wording precision: validation checks *presence*, not *correctness*)
+- [x] Commit pushed: `8a51087` (refresh part 1, 9 files); logout + docs in final P3 commit
+
+**Concepts understood:**
+- **2-token strategy:** access = chhota (15 min, stateless, har request) · refresh = bada (7 din, DB copy, sirf naya access banane ke liye)
+- **Refresh = random UUID, JWT nahi** — validity DB batati hai (row + `expiresAt`), signature ki zaroorat nahi
+- **Stateless access vs revocable refresh (OTP analogy):** access = bhej diya toh wapas nahi bulaya ja sakta → isliye chhota; refresh = server ke control mein → logout pe delete. **Logout = instant kill nahi, max 15-min leak** (industry trade-off)
+- **Chicken-egg route rule:** `/auth/refresh` + `/auth/logout` **permitAll** — access expire ho chuka ho tabhi ye chahiye; refresh token khud credential hai
+- **Logout idempotency (A vs B):** B locked → desired end state ("token dead") already true → 200; 401 ka matlab "proof chahiye tha", par logout ko proof chahiye hi nahi. **Refresh = produce karna (fail → 401) · Logout = ensure karna (already ensured → 200)**. Bonus: A = validity oracle for attacker
+- **Malformed vs invalid:** blank body → 400 (malformed) · well-formed unknown/dead token → 200 (logout) ya 401 (refresh)
+- **`LocalDateTime.plus()` immutable** — naya object return karta hai, assign na karo toh line no-op
+- **`isBefore()`** datetime compare ke liye (objects pe `<` nahi)
+- **Role of `userRepository` in logout: zero** — token khud credential hai, usi row ko marte hain
+
+**Bugs/debugging lessons:**
+1. **Expiry line no-op:** `LocalDateTime.now().plus(...)` bina assign → `expiresAt` calculate hi nahi hua → `LocalDateTime expiresAt = ...` se fix
+2. **UUID password verify se pehle** ban raha tha → credentials tab banao jab auth pass ho
+3. **`@Value` do jagah** (field + constructor param) → sirf constructor param rakho (final field + field injection risky)
+4. **CRITICAL identity bug:** `generateToken(refreshToken.getId())` = **refresh ROW ka PK** → `sub=1` = sanji ban jayega! Fix: `getUserId()`. Proof test: new access se `GET /users/4` = meet
+5. **Meaningless check:** `!refreshToken.getId().equals(refreshToken.getUserId())` (row PK vs user id) → hamesha 401; sahi check = `userRepository.findById(getUserId()).isEmpty()`
+6. **Anti-enumeration message mismatch:** `"Invalid Refresh Token!"` vs `"Invalid Refresh Token & User not exist!"` → teeno 401 same message (student ne khud fix kiya)
+7. **Logout ne USER delete karne ki koshish ki:** `userRepository.delete(true)` + `UserRepository` mein `void delete(Boolean userRowExist)` custom method → (a) logout ka target **refresh token row** hai, user account nahi; (b) `JpaRepository` se `delete(entity)`/`deleteById(Long)` pehle se milte hain — derived-query method name `delete(Boolean)` valid nahi (startup crash risk); (c) `Boolean userRowExist = findById(...).isEmpty()` = **ulta matlab** (`isEmpty()` true = row NAHI mili), isliye normal logout pe block chalta hi nahi → refresh zinda rehta. Fix: sirf `refreshTokenRepository.delete(refreshToken)` when row != null, koi `userRepository` call nahi
+8. **Design B violate hua:** logout pe missing row → 401 tha; locked B ke hisaab se 200 + no-op
+
+**Pending / Next session objective:**
+- [x] **P3 COMPLETE** — authn, ownership, roles, account mgmt, 2-token lifetime sab live & tested
+- [ ] **P4: JobApplication** — entity + repo + DTOs + CRUD + ownership + status state machine (the actual product)
+- [ ] Backlog: Flyway · pagination · unit/integration tests
+
+---
+
 ## Overall 3-Project Roadmap
 
 - [ ] **Project 1: JobTrackr** ← CURRENT (Foundation → Intermediate → Professional)

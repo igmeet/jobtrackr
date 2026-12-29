@@ -1,9 +1,6 @@
 package com.jobtrackr.controller;
 
-import com.jobtrackr.dto.LoginRequest;
-import com.jobtrackr.dto.LoginResponse;
-import com.jobtrackr.dto.RefreshRequest;
-import com.jobtrackr.dto.RefreshResponse;
+import com.jobtrackr.dto.*;
 import com.jobtrackr.service.AuthService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,4 +27,11 @@ public class AuthController {
         RefreshResponse result = authService.refresh(request);
         return ResponseEntity.status(200).body(result);
     }
+
+    @PostMapping("/logout")
+    public ResponseEntity<LogoutResponse> logout(@RequestBody RefreshRequest request) {
+        LogoutResponse result = authService.logout(request);
+        return ResponseEntity.status(200).body(result);
+    }
+
 }

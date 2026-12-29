@@ -15,8 +15,8 @@
 |---|---|---|---|
 | **P1 — Foundation** | setup, register, exceptions, GETs, LocalDateTime | Dec 07 – Dec 16 | ✅ DONE (Day 01-06) |
 | **P2 — JWT Auth** | JwtService, login, filter, SecurityConfig, 401 | Dec 17 – Dec 20 | ✅ DONE (Day 07) |
-| **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 26 | 🔄 mod 1–3 ✅ (Day 08–09), **mod 4 next** |
-| **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 27 – Jan 03 | 📋 |
+| **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 29 | ✅ DONE (Day 08–10) |
+| **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 30 – Jan 06 | ▶ **NEXT** |
 | **P5 — Quality** | Flyway, pagination, filters, unit + integration tests | Jan 04 – Jan 11 | 📋 |
 | **P6 — Insights + polish** | dashboard stats, API docs, logging, final review | Jan 12 – Jan 18 | 📋 |
 | **Buffer** | slippage, revision, interviews prep | Jan 19 – Jan 24 | 📋 |
@@ -29,17 +29,17 @@
 
 ## 2. BUILD STATUS (ab tak vs baaki)
 
-### ✅ Done (Day 01–09 — commits `f2fe4e0` → `dd599f4`)
+### ✅ Done (Day 01–10 — commits `f2fe4e0` → `8a51087` + logout)
 - Foundation: layered arch, MySQL, register + validation + BCrypt, exception layer (9 handlers), GET by id/list, LocalDateTime
 - JWT: `JwtService`, login endpoint, `JwtAuthenticationFilter`, `SecurityConfig` (stateless + route rules + 401 entry point) — **fully tested**
-- P3 (Day 08–09): ownership 403 · account mgmt (update/change-pwd/delete) · login validation fix · **roles (admin-only list)** — all tested
+- P3 (Day 08–10): ownership 403 · account mgmt (update/change-pwd/delete) · login validation fix · roles (admin-only list) · **2-token lifetime (refresh + idempotent logout)** — all tested
 - Docs ×4 + GitHub + run config
 
 ### 📊 Count
 | | Modules | Status |
 |---|---|---|
 | Foundation features | 6/6 | ✅ 100% |
-| Security features | 4/5 | 🔄 80% (authn+authz+account+roles done, **refresh/logout pending**) |
+| Security features | 5/5 | ✅ 100% (authn+authz+account+roles+refresh/logout) |
 | Product domain (JobApplication) | 0/6 | 📋 0% — **the actual product abhi nahi bana** |
 | Engineering quality | 0/5 | 📋 0% |
 
@@ -55,12 +55,12 @@
 - [x] Exception layer — 7 handlers (400/404×2/409×2/401/500)
 - [x] GET by id + GET list + LocalDateTime timestamps
 
-### B. Security & Identity 🔄 (P2 + P3 mod 1–3 done, mod 4 pending)
+### B. Security & Identity ✅ (P2 + P3 complete)
 - [x] JWT login + filter + protected routes (authn)
 - [x] **Authorization (ownership)** — user apna hi data dekhe → 403
 - [x] Roles: admin vs user — list endpoint admin-only (fresh DB check)
 - [x] Update profile / change password / delete account
-- [ ] Refresh token + logout (token lifetime strategy) ← **P3 mod 4, NEXT**
+- [x] Refresh token + logout (2-token lifetime, idempotent logout) — **Day 10**
 
 ### C. JobApplication — THE PRODUCT 📋 (P4)
 - [ ] `JobApplication` entity + `job_applications` table (company, role, jobUrl, location, status, notes, appliedAt, updatedAt)
@@ -95,7 +95,7 @@
 | 1 | Authorization (ownership) | concept → stamp read in service → ownership rules (403) → test A-tries-B | ~1 session | ✅ DONE (Day 08) |
 | 2 | Account mgmt | update profile + change password (old verify!) + delete own account | ~1 session | ✅ DONE (Day 09) |
 | 3 | Roles (admin/user) | role column → fresh DB check → admin-only list | ~1 session | ✅ DONE (Day 09) |
-| 4 | Refresh token / logout | 2-token strategy or denylist | ~1 session | ⏳ NEXT (story done) |
+| 4 | Refresh token / logout | 2-token strategy (access 15m / refresh 7d) + idempotent logout | ~1 session | ✅ DONE (Day 10) |
 | 5 | JobApplication entity | entity + repo + DTOs + migration + CRUD tests | ~2 sessions | 📋 |
 | 6 | Status state machine | enum + transition rules + 400 on illegal | ~1 session | 📋 |
 | 7 | Filters + pagination | status/company filter, Pageable | ~½–1 session | 📋 |
@@ -172,6 +172,23 @@ EOD review:
 - BLOCKED: —
 - Bugs: copy-paste controller (getUserById), role-check vanished during fix, `paswrod` typo → 500; mentor misread (student caught)
 - Note: *token stateless hai — password change/delete se nahi marta; asli logout = refresh token revoke (module 4)*
+
+#### 27–29 Dec 2026 — Day 10 ✅ (P3 Module 4 — P3 COMPLETE)
+Focus: 2-token lifetime strategy (refresh token + logout) END-TO-END
+Time: ~3 sessions
+
+Goals:
+- [x] Config: access 15 min / refresh 7 din (`jwt.refresh-expiration`)
+- [x] `RefreshToken` entity + repo · login returns `{accessToken, refreshToken}` + DB row
+- [x] `POST /auth/refresh` (5 steps, anti-enumeration 401s, permitAll) — 6 tests
+- [x] `POST /auth/logout` (Option B idempotent, reuse `RefreshRequest`, permitAll) — 7 tests
+
+EOD review:
+- DONE: **Module 4** (`8a51087` refresh part 1 + final commit logout/docs) — **P3 poora ✅**
+- LEFT: **P4: JobApplication** (the actual product — entity + CRUD + ownership + status machine)
+- BLOCKED: —
+- Bugs: expiry no-op (assign), UUID before matches, `@Value` double, `getId()` vs `getUserId()` (identity hijack!), `userRepository.delete(Boolean)` + inverted `isEmpty()` + wrong delete target, 401 on logout missing row (B violation), 401 msg mismatch
+- Note: *access = OTP (unrecallable → chhota); refresh = OTP banane ki power (revocable → logout pe delete)*
 
 ---
 

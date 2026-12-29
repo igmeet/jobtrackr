@@ -413,6 +413,48 @@ java.lang.IllegalArgumentException: rawPassword cannot be null   ← exception +
 
 **Alag cheez — wrong URL:** unmatched path → route rules → entry point **401** (code bug NAHI — request controller tak gayi hi nahi). 401-route-issue vs 500-code-issue dono alag hain.
 
+## 25. Two-Token Strategy: Refresh + Logout ✅
+
+**Problem (ek hi token ka):** chhota rakho → baar-baar login; bada rakho → chori ka token der tak chalta hai; aur logout sirf client ka kaam tha (server ko pata hi nahi).
+
+**Solution — 2 tokens:**
+
+| | Access Token | Refresh Token |
+|---|---|---|
+| Life | **15 min** (`jwt.expiration=900000`) | **7 din** (`jwt.refresh-expiration=604800000`) |
+| Kaam | har API request | sirf **naya access** banana |
+| DB copy | **nahi** (stateless JWT) | **haan** (`refresh_tokens` table) |
+| Value | signed JWT (`sub`+`iat`+`exp`) | random `UUID.randomUUID().toString()` |
+
+- **Refresh JWT kyun nahi?** Uski validity DB decide karti hai (`findByToken` + `expiresAt`) — signature ki zaroorat nahi. Access self-contained hai (`exp` token ke andar), refresh = **DB batata hai**.
+- **Production note:** refresh ko DB mein hash karke rakhte hain (password jaise) — yahan learning scope mein plain.
+- **`Long userId` (plain), `@ManyToOne` nahi** — JPA relation P4 (JobApplication) mein aayegi; abhi module chhota rakha.
+
+**Naye Java APIs:**
+- `UUID.randomUUID().toString()` — unpredictable unique random string (import `java.util.UUID`)
+- `@Value("${jwt.refresh-expiration}") Long x` — constructor param pe (field pe dobara mat lagana)
+- `LocalDateTime.now().plus(Duration.ofMillis(x))` — **`plus()` immutable**: naya object return karta hai → **`LocalDateTime expiresAt = ...` assign zaroori**, warna no-op
+- `expiresAt.isBefore(LocalDateTime.now())` — datetime compare (objects pe `<` nahi chalte)
+
+**`POST /auth/refresh` (5 steps):** blank → 400 · `findByToken` null → 401 · expired → 401 · `userRepository.findById(getUserId()).isEmpty()` (ghost user) → 401 · else `jwtService.generateToken(getUserId())` → 200 `{accessToken}`.
+- ⚠️ **`getId()` vs `getUserId()`:** `getId()` = refresh ROW ka PK (`1,2,3...`), `getUserId()` = asli user (`4`). Galat id = **identity hijack** (`sub=1` = doosra user!)
+- **Anti-enumeration:** teeno 401 ka **same message** `"Invalid Refresh Token!"` — unknown / expired / deleted-user ka farak na batao
+- **Chicken-egg (again):** `/auth/refresh` + `/auth/logout` = `permitAll` — jab access expire ho, tabhi ye chahiye
+
+**`POST /auth/logout` — idempotent (Option B locked):**
+- `RefreshRequest` **reuse** (same `{refreshToken}` shape), `LogoutResponse(String message)`
+- blank → 400 · row mili → `refreshTokenRepository.delete(row)` · row na mili → **kuch nahi, 200** (already logged out)
+- **A (401) vs B (200):** 401 ka matlab "proof do", par logout ko proof chahiye hi nahi — uska kaam = *ensure* karna ("token dead hai"), jo already true hai. **Refresh = produce (fail → 401) · Logout = ensure (already ensured → 200)**. A se attacker ko validity oracle milta hai (200 = real token tha)
+- **Rule:** malformed request (blank) → 400, well-formed but unknown/dead token → 200 (logout) / 401 (refresh)
+- **`userRepository` logout mein bilkul nahi** — delete hota hai **refresh token row**, user account nahi
+
+**Stateless ka final lesson (OTP analogy):**
+- Access = OTP: ek baar bheja → **wapas nahi bulaya ja sakta** → isliye 15 min
+- Refresh = OTP banane ki power: server ke control mein → **logout pe maara**
+- **Logout ke baad chor ka purana access token apni expiry (max 15 min) tak chalega** — filter DB-blind hai. Matlab logout = *instant kill* nahi, *maximum 15-min leak* (accepted stateless JWT trade-off)
+
+**Spring Data trap:** `JpaRepository` se `delete(entity)` / `deleteById(id)` inherited hain — custom `void delete(Boolean)` likhna galat hai. Spring Data **method name se query banata hai** → aise method app startup par hi fail ho sakte hain. Aur `Optional.isEmpty()` = **`true` matlab row NAHI mili** — variable naam dhyan se rakho (`isPresent()` = existence).
+
 ## Interview One-Liners (collect karte jao)
 
 - *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.
@@ -422,3 +464,5 @@ java.lang.IllegalArgumentException: rawPassword cannot be null   ← exception +
 - *Token mein password kyun nahi?* — Token localStorage mein ghanto tak rehta hai; usme credential rakhna = leak risk. Signature hi proof hai.
 - *Tampered token?* — Payload badal diya → signature mismatch → verify throw karta hai → 401.
 - *Filter aur Controller ke exceptions alag kyun?* — Filter MVC advice se pehle chalta hai; unka exception advice tak pahunchta hi nahi.
+- *Why short-lived access + long-lived refresh?* — Access stateless (unrecallable) → chhota; refresh revocable (DB) → logout pe delete. Trade-off: max leak = access TTL.
+- *Why is logout idempotent (200 on invalid token)?* — End state already achieved ("token dead"), so nothing failed; 401 would leak token validity to an attacker.

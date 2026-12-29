@@ -3,7 +3,7 @@
 > Living document — project structure aur request flow samajhne ke liye.
 > Update hota rahega jab bhi naya layer/endpoint aaye. (Log/Notes alag hain — ye "big picture" hai.)
 
-**Last updated:** 2026-12-20 (Day 07)
+**Last updated:** 2026-12-29 (Day 10 — P3 complete)
 
 ---
 
@@ -65,16 +65,20 @@ Client
 com.jobtrackr
 ├── controller/     UserController, AuthController, HelloController  → HTTP endpoints
 ├── service/        UserService, AuthService     → business logic
-├── repository/     UserRepository               → DB access (JpaRepository)
-├── entity/         User                         → JPA entity ↔ users table
+├── repository/     UserRepository, RefreshTokenRepository → DB access (JpaRepository)
+├── entity/         User, RefreshToken           → JPA entities ↔ users, refresh_tokens
 ├── config/         AppConfig (BCrypt bean),
 │                   SecurityConfig (filter line + route rules),
 │                   JwtService (token machine),
 │                   JwtAuthenticationFilter (gatekeeper)  → infrastructure
-├── dto/            UserRequest, RegisterResponse, UserResponse, ErrorResponse,
-│                   StatusResponse, LoginRequest, LoginResponse
+├── dto/            UserRequest, UserUpdateRequest, UserResponse, RegisterResponse,
+│                   ChangePasswordRequest/Response, DeleteUserResponse,
+│                   ErrorResponse, StatusResponse,
+│                   LoginRequest, LoginResponse(accessToken, refreshToken),
+│                   RefreshRequest, RefreshResponse, LogoutResponse
 ├── exception/      ValidationException, DuplicateEmailException, NotFoundException,
-│                   GlobalExceptionHandler (7 handlers)
+│                   ForbiddenException, InvalidOldPasswordException,
+│                   GlobalExceptionHandler (9 handlers)
 └── JobtrackrApplication.java                    → @SpringBootApplication (entry point)
 ```
 
@@ -118,7 +122,9 @@ GlobalExceptionHandler (@RestControllerAdvice)
 Client ◀── 404 + {"message": "User not found"}
 ```
 
-### 🔐 Auth flow — Login (`POST /api/v1/auth/login`)
+### 🔐 Auth flow — Login (`POST /api/v1/auth/login`, Day 10)
+
+> Day 10 update: login ab **dono tokens** deta hai — `accessToken` (15 min, JWT) + `refreshToken` (7 din, random UUID) — aur `refresh_tokens` table mein row save karta hai. Neeche dono ka lifecycle detail hai.
 
 ```
 Client ──{email,password}──▶ AuthController.login
@@ -132,6 +138,27 @@ Client ──{email,password}──▶ AuthController.login
                             jwtService.generateToken(userId)  → "eyJ..."
                                    ▼
 Client ◀── 200 + {"token":"eyJ..."} ──┘
+```
+
+### 🔄 Token lifecycle — Refresh (`POST /api/v1/auth/refresh`) & Logout (`POST /api/v1/auth/logout`)
+
+```
+REFRESH (permitAll — access expire ho chuka ho tabhi chahiye; chicken-egg):
+  body {refreshToken}
+   → blank? 400
+   → findByToken → null? 401 "Invalid Refresh Token!"
+   → expiresAt.isBefore(now)? 401 (SAME message)
+   → userRepository.findById(row.getUserId()).isEmpty()? 401 (SAME message)
+   → jwtService.generateToken(row.getUserId())   ← getUserId(), ROW getId() NAHI!
+   → 200 {"accessToken":"eyJ..."}   (refresh same rehta hai — rotation future)
+
+LOGOUT (permitAll — idempotent, Option B):
+  body {refreshToken} (RefreshRequest reuse)
+   → blank? 400
+   → findByToken → row mili? → refreshTokenRepository.delete(row)
+   → row na mili? → kuch NAHI (already dead) → 200 {"message":"Logged Out Successfully!"}
+   → chain toot gayi: purana refresh ab /refresh pe 401
+   → purana ACCESS token apni 15-min expiry tak chalega (stateless, filter DB-blind)
 ```
 
 ### 🔐 Auth flow — Protected request (e.g. `GET /api/v1/users` with token)
@@ -175,12 +202,15 @@ GET /users/{id} (stamp = 6, URL = 5) — OWNERSHIP (Day 08):
 | 2 | POST | `/api/v1/users` | 201 `{"message":"User registered"}` | 400 validation · 409 duplicate | **public** |
 | 3 | GET | `/api/v1/users/{id}` | 200 `UserResponse` | 404 not found (own) · **403 not yours** | protected + **ownership** |
 | 4 | GET | `/api/v1/users` | 200 `[UserResponse...]` | 401 no/invalid token · **403 not admin** | protected + **ROLE (admin-only, Day 09)** |
-| 5 | POST | `/api/v1/auth/login` | 200 `{"token":"eyJ..."}` | 400 missing fields · 401 `Invalid credentials!` | **public** |
+| 5 | POST | `/api/v1/auth/login` | 200 `{"accessToken":"eyJ...", "refreshToken":"..."}` | 400 missing fields · 401 `Invalid credentials!` | **public** |
 | 6 | PUT | `/api/v1/users/{id}` | 200 `UserResponse` (updated) | 400 validation · 403 not yours · 404 · **409 email of another** | protected + ownership |
 | 7 | PUT | `/api/v1/users/{id}/password` | 200 `{"message":"Password Changed..."}` | 400 missing fields · 403 not yours / wrong old · 404 | protected + ownership |
 | 8 | DELETE | `/api/v1/users/{id}` | 200 `{"message":"User Deleted..."}` | 403 not yours · 404 | protected + ownership |
+| 9 | POST | `/api/v1/auth/refresh` **(Day 10)** | 200 `{"accessToken":"eyJ..."}` | 400 blank · **401 `Invalid Refresh Token!`** (missing/expired/user gone) | **public** |
+| 10 | POST | `/api/v1/auth/logout` **(Day 10)** | 200 `{"message":"Logged Out Successfully!"}` | 400 blank · fake/deleted token → **200 (idempotent)** | **public** |
 
-**Auth:** public = sirf woh jo identity banate hain (register/login). Baaki sab **JWT-protected** — `Authorization: Bearer <token>` header mandatory; missing/tampered/expired → 401. (Login as a public route = chicken-egg fix: token ke liye login chahiye.)
+**Auth:** public = register/login + **refresh/logout** (refresh token khud credential hai; access expire → ye routes chahiye = chicken-egg). Baaki sab **JWT-protected** — `Authorization: Bearer <token>` header mandatory; missing/tampered/expired → 401.
+**2-token lifetime (Day 10):** access = 15 min (`jwt.expiration=900000`, stateless) · refresh = 7 din (`jwt.refresh-expiration=604800000`, DB row). Logout = refresh row delete → chain broken; purana access apni expiry tak chalega.
 **Ownership (Day 08):** `/users/{id}` pe service check karta hai `!currentUserId.equals(id)` → `ForbiddenException` → **403**. Non-self id → 403 *existence check se pehle* → no enumeration leak.
 **Roles (Day 09):** `GET /users` list = **ADMIN-only** — service mein fresh DB check (`"ADMIN".equals(role)`) → non-admin 403 `"Admins only"`. Token mein role kabhi nahi (identity-only rule); demote = turant effective. Purane users role=NULL → USER (least privilege: register defaults `"USER"`).
 **Login validation (Day 09):** email/password null-blank → **400** *find/matches se pehle* (boundary rule — client typo pe 500 nahi).
@@ -196,7 +226,7 @@ GET /users/{id} (stamp = 6, URL = 5) — OWNERSHIP (Day 08):
 | `NoResourceFoundException` | 404 | `ex.getMessage()` (unknown URL) |
 | `DuplicateEmailException` | 409 | `ex.getMessage()` |
 | `DataIntegrityViolationException` | 409 | fixed (`"Email already registered!"`) |
-| `ResponseStatusException` (login fail) | 401 | `ex.getReason()` (`"Invalid credentials!"`) |
+| `ResponseStatusException` (login/refresh fail) | 401 | `ex.getReason()` (`"Invalid credentials!"` / `"Invalid Refresh Token!"`) |
 | `ForbiddenException` (**Day 08**) | **403** | `ex.getMessage()` (`"Access denied..."`, `"Admins only"`) |
 | `InvalidOldPasswordException` (**Day 09**) | **403** | `ex.getMessage()` (`"Old Password Is Incorrect"`) |
 | `Exception` (catch-all) | 500 | fixed (`"Something went wrong"`) + `log.error` server pe |
@@ -223,7 +253,19 @@ CREATE TABLE users (
 - `ddl-auto=update` — **dev only**: naye tables/columns banata hai, **existing column type/constraint alter NAHI karta** → (dev mein drop + recreate). Day 09 mein `role` column isne **khud add kiya** (restart pe) — purane users NULL.
 - Timestamps: `LocalDateTime.now()` service mein set hote hain
 - Admin seed (abhi manual): `UPDATE users SET role='ADMIN' WHERE id=4;` (baad mein: seed script / first-user-admin)
-- Refresh token aane pe: nayi table `refresh_tokens` (module 4)
+### `refresh_tokens` table (Day 10)
+
+```sql
+CREATE TABLE refresh_tokens (
+  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+  token      VARCHAR(255) UNIQUE,     -- random UUID (client ko bheja gaya)
+  user_id    BIGINT,                  -- plain Long (JPA relation P4 mein) — kis user ka
+  expires_at DATETIME(6)              -- now + 7 din; isBefore(now) → 401
+);
+```
+
+- `ddl-auto=update` ne khud banayi · `findByToken(token)` = derived query
+- Logout = `refreshTokenRepository.delete(row)` · `deleteAccount` abhi is table ko clean nahi karta — `/refresh` ka "user exists?" check safety net hai (future improvement)
 
 ---
 
@@ -232,7 +274,7 @@ CREATE TABLE users (
 ```
 ✅ Done                    🔄 In progress / pending        📌 Roadmap
 ─────────────              ─────────────────────           ─────────
-Status API                 Refresh token / logout          ShopFlow (proj 2)
+Status API                 Flyway migrations               ShopFlow (proj 2)
 Register + validation       Flyway migrations               LinkPulse (proj 3)
 Exception layer (9)         Pagination (list)
 GET by id + 404             Integration tests (MockMvc)
@@ -243,10 +285,11 @@ JWT filter + SecurityConfig
 401 entry point
 Ownership (403)
 Account mgmt: update/change-pwd/delete
-Roles: column + admin-only list — ALL TESTED
+Roles: column + admin-only list
+Refresh token + logout (2-token strategy) — ALL TESTED
 ```
 
-**Pending changeset:** Day 09 ke 4 commits (`d292ba7` update, `c20ae33` change-pwd + login fix, `f269932` delete, `dd599f4` roles) code pe push ho chuke — is commit ke saath **docs ×4** ja rahi hain.
+**P3 COMPLETE (Day 08–10).** Refresh part 1 pushed `8a51087`; logout + message-consistency fix + docs ×4 is commit mein ja rahe hain. `application.properties` gitignored (secrets + token TTLs). Next: **P4 JobApplication**.
 
 ---
 
