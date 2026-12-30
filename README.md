@@ -2,7 +2,7 @@
 
 A Java Spring Boot REST API for managing job applications. Built step by step as a real-world backend learning project, with layered architecture, JWT authentication, ownership- and role-based authorization, and a two-token session strategy.
 
-**Current status:** Phases P1–P3 (foundation + security) are complete and tested. The core product domain (`JobApplication`) is next.
+**Current status:** Phases P1–P3 (foundation + security) are complete and tested. P4 (core product domain: `JobApplication`) is in progress — design locked, implementation starting.
 
 ---
 
@@ -165,7 +165,7 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system design, [
 - [x] **P1 — Foundation**: setup, MySQL, layered architecture, validation, exceptions, GETs, timestamps
 - [x] **P2 — JWT Authentication**: `JwtService`, login, security filter chain, 401 entry point
 - [x] **P3 — Security Hardening**: ownership, roles, account management, refresh token + logout
-- [ ] **P4 — Core Domain**: `JobApplication` entity, CRUD with ownership, status state machine, filters
+- [ ] **P4 — Core Domain (in progress — design locked)**: `JobApplication` entity, CRUD with ownership, status state machine, filters
 - [ ] **P5 — Quality**: Flyway migrations, pagination, unit + integration tests
 - [ ] **P6 — Insights & Polish**: dashboard statistics, API docs, logging review
 
@@ -178,5 +178,6 @@ Full checklist and estimates: [docs/PLAN.md](docs/PLAN.md).
 - Passwords are hashed with BCrypt; `application.properties` (DB credentials + JWT secret) is gitignored, with the DB password supplied via the `MYSQL_PASSWORD` environment variable.
 - Login and refresh failures return a uniform message to avoid revealing whether an email or token exists.
 - Logout is idempotent: an unknown or already-revoked refresh token still returns `200`, so the endpoint does not leak token validity.
+- For job applications (P4), a missing or another user's application both return `404` — guessable sequential IDs must not reveal whether a record exists. Application ownership always comes from the JWT stamp, never from the request body.
 - `deleteAccount` does not yet remove the deleted user's `refresh_tokens` rows; the "user exists" check in `/auth/refresh` acts as the safety net. Cleanup is planned.
 - Refresh tokens are stored in plain form for learning purposes; a production system should hash them like passwords and rotate them on use.

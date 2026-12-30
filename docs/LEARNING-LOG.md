@@ -674,6 +674,25 @@ public class ForbiddenException extends RuntimeException {
 
 ---
 
+## Day 11 — P4 Start: JobApplication Design (IN PROGRESS)
+
+**Date:** 2026-12-30
+
+**Done so far:**
+- [x] Project state verified: HEAD `c54080a` (P3 + README pushed), only whitespace diff in `AuthController.java`
+- [x] Step 1 Requirement: job seeker tracking applications — fields (`company`, `role`, `jobUrl`, `location`, `status`, `notes`, `appliedAt`, `updatedAt`, owner) + CRUD/status scenarios
+- [x] Step 2/3 Learn: **`@ManyToOne`** (many applications → one user), **`@JoinColumn(name="user_id", nullable=false)`** (FK + NOT NULL), EAGER default noted for later LAZY discussion, `String status` now → enum in Module 6 (VARCHAR column stays intact)
+- [x] **Design locked: Option B = `404 Not Found`** for `GET/PUT/DELETE /applications/{id}` when row missing OR owned by another user (same response → no existence leak via guessable sequential IDs). Deliberate per-resource difference from User endpoints (403).
+
+**Pending (next step):**
+- [ ] `entity/JobApplication.java` (student writes — Step 4, recipe = User/RefreshToken + `@ManyToOne User user`)
+- [ ] `JobApplicationRepository` (`findByUserId`) → DTOs → service (404 ownership) → controller → tests
+- [ ] Later: status state machine + filters + FK/user-delete handling
+
+**Note:** *owner aayega sirf `@AuthenticationPrincipal` stamp se — client body se `userId` kabhi nahi (spoofing impossible). List = `findByUserId(currentUserId)`, `findAll()` kabhi nahi.*
+
+---
+
 ## Overall 3-Project Roadmap
 
 - [ ] **Project 1: JobTrackr** ← CURRENT (Foundation → Intermediate → Professional)

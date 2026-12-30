@@ -33,5 +33,4 @@ public class AuthController {
         LogoutResponse result = authService.logout(request);
         return ResponseEntity.status(200).body(result);
     }
-
 }

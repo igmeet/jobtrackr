@@ -16,7 +16,7 @@
 | **P1 — Foundation** | setup, register, exceptions, GETs, LocalDateTime | Dec 07 – Dec 16 | ✅ DONE (Day 01-06) |
 | **P2 — JWT Auth** | JwtService, login, filter, SecurityConfig, 401 | Dec 17 – Dec 20 | ✅ DONE (Day 07) |
 | **P3 — Security hardening** | authorization, roles, account mgmt, refresh token | Dec 21 – Dec 29 | ✅ DONE (Day 08–10) |
-| **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 30 – Jan 06 | ▶ **NEXT** |
+| **P4 — Core domain** | **JobApplication** entity + CRUD + status machine | Dec 30 – Jan 06 | 🔄 design locked (Day 11), code pending |
 | **P5 — Quality** | Flyway, pagination, filters, unit + integration tests | Jan 04 – Jan 11 | 📋 |
 | **P6 — Insights + polish** | dashboard stats, API docs, logging, final review | Jan 12 – Jan 18 | 📋 |
 | **Buffer** | slippage, revision, interviews prep | Jan 19 – Jan 24 | 📋 |
@@ -43,7 +43,7 @@
 | Product domain (JobApplication) | 0/6 | 📋 0% — **the actual product abhi nahi bana** |
 | Engineering quality | 0/5 | 📋 0% |
 
-**Biggest gap:** JobTrackr ka *dil* (job applications) abhi exist hi nahi — abhi tak sirf users + auth bana hai.
+**Biggest gap:** JobTrackr ka *dil* (job applications) abhi exist hi nahi — abhi tak sirf users + auth bana hai. **P4 design locked (Day 11: 404 ownership + `@ManyToOne`), entity likhna baaki.**
 
 ---
 
@@ -96,7 +96,7 @@
 | 2 | Account mgmt | update profile + change password (old verify!) + delete own account | ~1 session | ✅ DONE (Day 09) |
 | 3 | Roles (admin/user) | role column → fresh DB check → admin-only list | ~1 session | ✅ DONE (Day 09) |
 | 4 | Refresh token / logout | 2-token strategy (access 15m / refresh 7d) + idempotent logout | ~1 session | ✅ DONE (Day 10) |
-| 5 | JobApplication entity | entity + repo + DTOs + migration + CRUD tests | ~2 sessions | 📋 |
+| 5 | JobApplication entity | entity + repo + DTOs + migration + CRUD tests | ~2 sessions | ⏳ design locked (404 + `@ManyToOne`), entity pending |
 | 6 | Status state machine | enum + transition rules + 400 on illegal | ~1 session | 📋 |
 | 7 | Filters + pagination | status/company filter, Pageable | ~½–1 session | 📋 |
 | 8 | Flyway | V1/V2 files + baseline + ddl-auto=none | ~1 session | 📋 |
@@ -189,6 +189,22 @@ EOD review:
 - BLOCKED: —
 - Bugs: expiry no-op (assign), UUID before matches, `@Value` double, `getId()` vs `getUserId()` (identity hijack!), `userRepository.delete(Boolean)` + inverted `isEmpty()` + wrong delete target, 401 on logout missing row (B violation), 401 msg mismatch
 - Note: *access = OTP (unrecallable → chhota); refresh = OTP banane ki power (revocable → logout pe delete)*
+
+#### 30 Dec 2026 — Day 11 🔄 (P4 start — design locked, code pending)
+Focus: JobApplication requirement + `@ManyToOne` concept + ownership status decision
+Time: ~1 hr
+
+Goals:
+- [x] Requirement + scenarios + field list (company, role, jobUrl, location, status, notes, appliedAt, updatedAt, owner)
+- [x] Learn `@ManyToOne` + `@JoinColumn(nullable=false)` (FK, EAGER default, String status → enum later)
+- [x] **Lock Option B = 404** for GET/PUT/DELETE `/applications/{id}` (missing OR other's = same response)
+- [ ] `entity/JobApplication.java` → repo → DTOs → service → controller → tests
+
+EOD review:
+- DONE: design locked + docs/README updated; git clean after commit
+- LEFT: P4 implementation (starts at `entity/JobApplication.java`)
+- BLOCKED: —
+- Note: *owner sirf stamp se (client body se `userId` nahi); list = `findByUserId`, `findAll()` kabhi nahi*
 
 ---
 

@@ -455,6 +455,29 @@ java.lang.IllegalArgumentException: rawPassword cannot be null   ← exception +
 
 **Spring Data trap:** `JpaRepository` se `delete(entity)` / `deleteById(id)` inherited hain — custom `void delete(Boolean)` likhna galat hai. Spring Data **method name se query banata hai** → aise method app startup par hi fail ho sakte hain. Aur `Optional.isEmpty()` = **`true` matlab row NAHI mili** — variable naam dhyan se rakho (`isPresent()` = existence).
 
+## 26. JPA Relations + Enumerable-ID Ownership (P4 design) ✅
+
+**Why `@ManyToOne` now (not plain `Long userId` like `refresh_tokens`):**
+- One `User` → many `JobApplication` rows ("many" side holds the reference)
+- Hibernate creates `user_id` **foreign key** → `users(id)` — DB itself guarantees owner exists
+- Java side: `application.getUser().getName()` works (full object), not just a bare number
+- `@JoinColumn(name = "user_id", nullable = false)` — fixes FK column name + **NOT NULL** constraint (every application must have an owner)
+- Default fetch = **EAGER** (owner loaded with application) — fine now; `LAZY` is a later performance topic
+
+**Owner source rule (anti-spoofing):**
+- Owner comes **only from `@AuthenticationPrincipal` stamp** (`userRepository.findById(currentUserId)`)
+- Request DTO has **no `userId` field** → attacker cannot submit `"userId": 6` to create/edit someone else's data
+
+**403 vs 404 for ownership (per-resource decision):**
+- User endpoints (Day 08): **403** — non-self id denied, consistent with "identity exists, permission denied"
+- Application endpoints (Day 11): **404** — `application not found` for **both** missing row AND other user's row
+- **Why:** application IDs (`1, 2, 3...`) are easily guessable → 403 would confirm *"ID exists, just not yours"* = existence oracle. Same response for both cases = **zero leak**
+- List endpoint: `findByUserId(currentUserId)` — **`findAll()` never** (would leak every user's applications)
+
+**Relation consequence to handle later:** deleting a `User` with existing applications is **blocked by the FK constraint** → needs cascade / cleanup / soft-delete decision. (Similar to `deleteAccount` not yet cleaning `refresh_tokens`.)
+
+**Status field plan:** `String status` now (known type) → replaced by an **enum** in Module 6 (status state machine). Underlying DB column stays `VARCHAR`, so no table breakage.
+
 ## Interview One-Liners (collect karte jao)
 
 - *Why DTO?* — API contract alag rakhna + entity se sensitive data leak rokna.

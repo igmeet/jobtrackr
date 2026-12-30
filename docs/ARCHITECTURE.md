@@ -3,7 +3,7 @@
 > Living document — project structure aur request flow samajhne ke liye.
 > Update hota rahega jab bhi naya layer/endpoint aaye. (Log/Notes alag hain — ye "big picture" hai.)
 
-**Last updated:** 2026-12-29 (Day 10 — P3 complete)
+**Last updated:** 2026-12-30 (Day 11 — P4 design locked)
 
 ---
 
@@ -289,7 +289,15 @@ Roles: column + admin-only list
 Refresh token + logout (2-token strategy) — ALL TESTED
 ```
 
-**P3 COMPLETE (Day 08–10).** Refresh part 1 pushed `8a51087`; logout + message-consistency fix + docs ×4 is commit mein ja rahe hain. `application.properties` gitignored (secrets + token TTLs). Next: **P4 JobApplication**.
+**P3 COMPLETE (Day 08–10).** `application.properties` gitignored (secrets + token TTLs).
+
+### P4 design — LOCKED, not implemented yet (Day 11)
+- New entity: `JobApplication` → `job_applications` table
+- **`@ManyToOne User user` + `@JoinColumn(name="user_id", nullable=false)`** → FK to `users(id)`
+- Fields: `company`, `role`, `jobUrl`, `location`, `status` (`String` now → enum in Module 6), `notes`, `appliedAt`, `updatedAt`
+- **Ownership = 404** for `GET/PUT/DELETE /applications/{id}`: missing row **and** other user's row → identical `"Application not found"` (guessable sequential IDs → no existence oracle). Deliberate difference from User routes (403).
+- Owner always from `@AuthenticationPrincipal` stamp; list = `findByUserId(currentUserId)` (never `findAll()`).
+- Known future issue: FK blocks deleting a User who still has applications → cascade/cleanup decision needed.
 
 ---
 
